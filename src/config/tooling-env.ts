@@ -64,5 +64,9 @@ export function testWebProcessEnv(mode: "dev" | "start"): NodeJS.ProcessEnv {
     ...process.env,
     NODE_ENV: mode === "start" ? "production" : "development",
     DATABASE_URL: requireTestDatabaseUrl(),
+    // Browser tests hand links over, and must never send real email.
+    SMTP_HOST: "",
+    SMTP_USER: "",
+    SMTP_PASSWORD: "",
   };
 }

@@ -1,6 +1,6 @@
 # Phase 1 Completion Report
 
-**Status: awaiting owner review, 2026-12-02.**
+**Status: accepted by the owner, 2026-12-02. Committed and pushed (`698ded3`); CI passed.**
 
 ## Summary
 
@@ -63,7 +63,7 @@ As approved in D6: the local database held no tables (checked before removal), s
 | `db:generate` | No schema changes |
 | Migration SQL reviewed | Yes |
 | Local passwords in any file git would add | None found. `.env` is ignored |
-| CI | Not run: the changes aren't pushed. The workflow now uses both roles, checks that migrations match the schema, and migrates and seeds before the tests |
+| CI | Passed on `698ded3`, as reported by the owner, 2026-12-02. The workflow now uses both roles, checks that migrations match the schema, and migrates and seeds before the tests |
 
 Tests ran in PowerShell.
 
@@ -120,7 +120,7 @@ Changed: `src/config/env.ts`, `src/config/tooling-env.ts` and the configuration 
 - Nothing runs the outbox dispatcher, the job runner or the cleanup functions yet. Phase 2 starts them in the web process (D10, D18).
 - `db:migrate` uses `drizzle-kit`, a development dependency. Phase 22 needs a production migration runner.
 - Integration tests leave an extra local database, `auralith_projects_seed_test`, which each run recreates.
-- CI hasn't run the new workflow steps. Whether the repository is private couldn't be checked; the GitHub CLI isn't installed.
+- Whether the repository is private couldn't be checked; the GitHub CLI isn't installed.
 - Node prints uncaught errors itself, bypassing the logger. The Phase 2 worker must catch its own errors.
 
 ## Next-phase readiness

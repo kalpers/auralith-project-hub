@@ -6,14 +6,17 @@ import { assertSafeTestDatabaseUrl } from "./test-database-url";
 const valid = {
   DATABASE_URL: "postgresql://user:secret-value@127.0.0.1:5434/auralith_projects",
   APP_BASE_URL: "http://127.0.0.1:3200",
+  APP_SECRET: Buffer.alloc(32, 1).toString("base64"),
 };
 
 describe("parseEnv", () => {
   it("accepts valid values and applies defaults", () => {
-    expect(parseEnv(valid)).toMatchObject({ ...valid, NODE_ENV: "development" });
+    const env = parseEnv(valid);
+    expect(env).toMatchObject({ ...valid, NODE_ENV: "development", SMTP_PORT: 587, SMTP_SECURE: "false" });
+    expect(env.SMTP_HOST).toBeUndefined();
   });
 
-  it.each(["DATABASE_URL", "APP_BASE_URL"])("refuses a missing %s", (name) => {
+  it.each(["DATABASE_URL", "APP_BASE_URL", "APP_SECRET"])("refuses a missing %s", (name) => {
     expect(() => parseEnv({ ...valid, [name]: undefined })).toThrow(name);
   });
 
@@ -22,8 +25,24 @@ describe("parseEnv", () => {
     ["APP_BASE_URL", "not a url"],
     ["TEST_DATABASE_URL", "ftp://127.0.0.1/auralith_projects_test"],
     ["NODE_ENV", "staging"],
+    ["APP_SECRET", "change_me"],
+    ["APP_SECRET", Buffer.alloc(31).toString("base64")],
+    ["SMTP_PORT", "70000"],
+    ["SMTP_SECURE", "maybe"],
   ])("refuses a malformed %s", (name, value) => {
     expect(() => parseEnv({ ...valid, [name]: value })).toThrow(name);
+  });
+
+  it("treats empty SMTP values as email off", () => {
+    const env = parseEnv({ ...valid, SMTP_HOST: "", SMTP_PORT: "", SMTP_SECURE: "" });
+    expect(env).toMatchObject({ SMTP_HOST: undefined, SMTP_PORT: 587, SMTP_SECURE: "false" });
+  });
+
+  it.each([
+    [{ SMTP_HOST: "mail.example.com" }, "SMTP_FROM"],
+    [{ SMTP_USER: "user" }, "SMTP_PASSWORD"],
+  ])("refuses incomplete SMTP settings %j", (values, name) => {
+    expect(() => parseEnv({ ...valid, ...values })).toThrow(name);
   });
 
   it("checks the owner's URLs are database URLs, and treats an empty one as unset", () => {

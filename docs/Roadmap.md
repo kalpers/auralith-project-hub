@@ -9,8 +9,8 @@
 | 0 | Project bootstrap: web process, database, tests and CI running (port) | None |
 | 1 | Database foundation: conventions, transactions, errors, outbox, idempotency, audit table, background jobs, seeds, owner and runtime database roles, a minimal organization table (port) | 16.3 (table), README 7.7 |
 | 2 | Organization, accounts and sign-in: first admin, invitations, passwords, two-step, SMTP (port) | 16.1 |
-| 3 | App shell and look and feel: top bar, sidebar, theme tokens, light and dark modes, shared components | Project decisions |
-| 4 | SBUs, groups, projects, project roles and the permission engine | 1.1, 1.2, 1.4, 12.1 to 12.4, 12.8 |
+| 3 | App shell and look and feel: top bar, sidebar, theme tokens, light and dark modes, shared components, and Phase 2's plain account screens moved onto them | Project decisions |
+| 4 | SBUs, groups, projects, project roles and the permission engine (which Phase 2 started with organization permissions), SBU admin invitations | 1.1, 1.2, 1.4, 12.1 to 12.4, 12.8 |
 | 5 | Work items core: types, keys, standard fields, description editor, item screen, list view, history, restricted items, access requests, live updates | 2.1 to 2.5, 2.9, 9.3, 12.5 to 12.7, 4.6 (stream) |
 | 6 | Workflows: statuses, categories, transitions, rules, resolutions, workflow editor | 3 |
 | 7 | Boards: Kanban, columns, drag and drop, limits, swimlanes, quick filters | 4 |

@@ -1,6 +1,7 @@
 import { index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 import { organizations } from "./organizations";
+import { users } from "./users";
 
 export const idempotencyKeys = pgTable(
   "idempotency_keys",
@@ -9,8 +10,8 @@ export const idempotencyKeys = pgTable(
     organizationId: uuid("organization_id")
       .notNull()
       .references(() => organizations.id),
-    // Null for system commands. Phase 2 adds the foreign key (D8).
-    actorUserId: uuid("actor_user_id"),
+    // Null for system commands.
+    actorUserId: uuid("actor_user_id").references(() => users.id),
     operation: text("operation").notNull(),
     key: text("key").notNull(),
     requestHash: text("request_hash").notNull(),

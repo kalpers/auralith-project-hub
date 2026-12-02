@@ -9,6 +9,34 @@ const none = z.strictObject({});
  */
 export const auditEventDefinitions = {
   "organization.created": none,
+  "organization.name-changed": none,
+  "organization.two-step-required": none,
+  "organization.two-step-optional": none,
+  "organization.admin-added": none,
+  "organization.admin-removed": none,
+  "auth.signed-in": z.strictObject({ twoStep: z.enum(["none", "code", "recovery-code"]) }),
+  "auth.sign-in-failed": z.strictObject({ reason: z.enum(["password", "code"]) }),
+  "auth.locked": none,
+  "auth.unlocked": none,
+  "auth.signed-out": none,
+  "auth.sessions-ended": none,
+  "auth.reset-requested": none,
+  "auth.password-changed": none,
+  "auth.password-reset": none,
+  "auth.two-step-enabled": none,
+  "auth.two-step-removed": none,
+  "auth.recovery-codes-replaced": none,
+  "users.invited": none,
+  "users.invitation-accepted": none,
+  "users.link-created": z.strictObject({
+    purpose: z.enum(["invitation", "reset"]),
+    delivery: z.enum(["email", "shown", "command"]),
+  }),
+  "users.name-changed": none,
+  "users.email-changed": none,
+  "users.deactivated": none,
+  "users.reactivated": none,
+  "users.anonymized": none,
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

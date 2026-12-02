@@ -1,0 +1,19 @@
+export const ORGANIZATION_PERMISSIONS = [
+  "organization.manage-settings",
+  "organization.manage-admins",
+  "users.view",
+  "users.invite",
+  "users.manage",
+] as const;
+
+export type OrganizationPermission = (typeof ORGANIZATION_PERMISSIONS)[number];
+export type OrganizationRole = "admin";
+
+/** The only place that says what a role allows. */
+const ROLE_PERMISSIONS: Record<OrganizationRole, readonly OrganizationPermission[]> = {
+  admin: ORGANIZATION_PERMISSIONS,
+};
+
+export function permissionsForRoles(roles: readonly OrganizationRole[]): Set<OrganizationPermission> {
+  return new Set(roles.flatMap((role) => ROLE_PERMISSIONS[role]));
+}

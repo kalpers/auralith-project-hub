@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { organizations } from "./organizations";
+import { users } from "./users";
 
 export const JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 
@@ -18,8 +19,8 @@ export const backgroundJobs = pgTable(
       .references(() => organizations.id),
     kind: text("kind").notNull(),
     status: text("status", { enum: JOB_STATUSES }).notNull().default("queued"),
-    // Null for system jobs. Phase 2 adds the foreign key (D16).
-    requestedByUserId: uuid("requested_by_user_id"),
+    // Null for system jobs.
+    requestedByUserId: uuid("requested_by_user_id").references(() => users.id),
     // IDs and small values only, validated per kind.
     input: jsonb("input").$type<Record<string, unknown>>().notNull(),
     // Where the next batch starts. Null before the first batch.

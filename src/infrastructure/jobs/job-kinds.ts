@@ -1,0 +1,8 @@
+import type { JobKinds } from "./job-definitions";
+
+/**
+ * Every kind of background job this version runs. Later phases add theirs (bulk edit, import,
+ * moves). The runner claims only these, so during an upgrade an older process never fails a job of
+ * a kind it doesn't know (Phase 2 D15).
+ */
+export const jobKinds: JobKinds = {};

@@ -1,0 +1,64 @@
+"use client";
+
+import { signIn } from "next-auth/react";
+import { useState, type FormEvent } from "react";
+
+import { Button, Field } from "./fields";
+
+/** Asks for a two-step code only once the password is right. */
+export function SignInForm({ returnTo }: { returnTo: string }) {
+  const [codeNeeded, setCodeNeeded] = useState(false);
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setPending(true);
+    setMessage("");
+    const result = await signIn("credentials", {
+      redirect: false,
+      email: form.get("email"),
+      password: form.get("password"),
+      code: form.get("code") ?? "",
+    }).catch(() => undefined);
+
+    if (result?.ok && !result.error) {
+      window.location.assign(returnTo);
+      return;
+    }
+    setPending(false);
+    if (result?.error === "code_needed") {
+      setCodeNeeded(true);
+      return;
+    }
+    setMessage(
+      result?.error === "CredentialsSignin"
+        ? "Sign-in failed. Check your details. After several failures, wait before trying again."
+        : "Something went wrong.",
+    );
+  }
+
+  return (
+    <form method="post" onSubmit={submit} className="flex flex-col items-start gap-3">
+      <Field label="Email" name="email" type="email" autoComplete="username" readOnly={codeNeeded} />
+      <Field
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        readOnly={codeNeeded}
+      />
+      {codeNeeded && (
+        <Field
+          label="Code from your authenticator app, or a recovery code"
+          name="code"
+          autoComplete="one-time-code"
+          autoFocus
+        />
+      )}
+      <Button disabled={pending}>Sign in</Button>
+      <p role="alert">{message}</p>
+    </form>
+  );
+}

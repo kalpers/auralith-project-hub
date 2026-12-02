@@ -4,6 +4,15 @@ Each entry needs owner approval and records an ID, scope, decision, controls and
 
 Risks accepted in Auralith Knowledge Hub don't carry over. Where ported code brings one (such as its ADMIN-001, impersonation by an organization admin), the phase plan raises it again for a decision here.
 
+## ADMIN-001: Impersonation by an organization admin
+
+| | |
+|---|---|
+| Scope | Phase 2, C4. An organization admin can make a password reset link and remove two-step sign-in, so they can sign in as a user and act as them. Without email they could also dismiss the user's notices. By changing the email address first, they could redirect emailed notices. |
+| Decision | Accepted by the owner, 2026-12-02 (Phase 2 plan). |
+| Controls | Every step is audited, and the runtime database role can't change or remove audit rows. The user gets an in-app notice, and an email when email is on, for a reset link, two-step removal, an email address change and a password reset. A reset keeps two-step sign-in and ends the user's sessions. Links work once and expire. Organization admins still get no access to project work through this role; once projects exist (Phase 4), an admin signed in as a user sees what that user can see. Until the audit viewer (Phase 20), the audit rows are visible only in the database. |
+| Review triggers | Projects and work items (Phase 4 and 5), the audit viewer (Phase 20), SSO, any new admin action on accounts, or a report of misuse. |
+
 ## DEV-001: Moderate findings in development tools
 
 | | |

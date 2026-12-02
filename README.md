@@ -118,12 +118,15 @@ An SBU admin creates a Scrum project. A lead adds an epic and stories, ranks the
 
 ## 11. Local setup
 
-Node 26 and Docker. Copy `.env.example` to `.env` and replace the two placeholder passwords with different random values. Then:
+Node 26 and Docker. Copy `.env.example` to `.env`, replace the two placeholder passwords with different random values, and set `APP_SECRET` as it describes. Then:
 
 ```text
 npm ci
 docker compose up -d --wait
 npm run db:migrate    # as the owner, then sets up the runtime role
 npm run db:seed       # creates the one organization
+npm run admin:create -- --email you@example.com --name "Your Name"
 npm run dev           # http://127.0.0.1:3200
 ```
+
+`admin:create` prints a one-time link for setting the first administrator's password. `npm run admin:recover` makes a new one for an existing administrator. Email stays off until the `SMTP_` settings are filled in; administrators then hand links over instead.

@@ -29,6 +29,7 @@ jobs:
     # Phase 1 D5: the owner runs migrations; everything else is the runtime role.
     env:
       APP_BASE_URL: http://127.0.0.1:3200
+      APP_SECRET: Y2ktb25seS1zZWNyZXQtbm90LXVzZWQtYW55d2hlcmUtZWxzZQ==
       MIGRATION_DATABASE_URL: postgresql://auralith_projects_owner:ci_only_password@127.0.0.1:5434/auralith_projects
       DATABASE_URL: postgresql://auralith_projects_runtime:ci_only_runtime_password@127.0.0.1:5434/auralith_projects
       TEST_MIGRATION_DATABASE_URL: postgresql://auralith_projects_owner:ci_only_password@127.0.0.1:5434/auralith_projects_test

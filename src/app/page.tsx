@@ -1,18 +1,52 @@
+import Link from "next/link";
+
+import { dismissNoticeAction } from "@/app/account/actions";
+import { ActionForm } from "@/components/action-form";
+import { Page, Section } from "@/components/fields";
+import { SignOutButton } from "@/components/sign-out-button";
 import { PRODUCT_NAME } from "@/config/product";
-import { isDatabaseHealthy } from "@/infrastructure/health/check-health";
+import { requirePageAccount } from "@/http/current-actor";
+import { noticeText } from "@/modules/auth/account-emails";
 
-export const dynamic = "force-dynamic";
-
-export default async function StartPage() {
-  const database = await isDatabaseHealthy();
+export default async function HomePage() {
+  const { account } = await requirePageAccount();
+  const can = new Set<string>(account.permissions);
 
   return (
-    <main className="mx-auto max-w-xl p-8">
-      <h1 className="text-2xl font-semibold">{PRODUCT_NAME}</h1>
-      <p className="mt-2">Development environment</p>
-      <ul className="mt-4">
-        <li>Web and database: {database ? "healthy" : "unavailable"}</li>
-      </ul>
-    </main>
+    <Page title={PRODUCT_NAME}>
+      <p>Signed in as {account.name}.</p>
+      {account.notices.length > 0 && (
+        <Section title="Security notices">
+          {account.notices.map((notice) => (
+            <div key={notice.id}>
+              <p>
+                {notice.createdAt.toISOString().slice(0, 10)}: {noticeText(notice.kind)}
+              </p>
+              <ActionForm action={dismissNoticeAction} submit="Dismiss">
+                <input type="hidden" name="noticeId" value={notice.id} />
+              </ActionForm>
+            </div>
+          ))}
+        </Section>
+      )}
+      <nav aria-label="Main">
+        <ul className="my-4 underline">
+          <li>
+            <Link href="/account">My account</Link>
+          </li>
+          {can.has("users.view") && (
+            <li>
+              <Link href="/admin/users">Users</Link>
+            </li>
+          )}
+          {can.has("organization.manage-settings") && (
+            <li>
+              <Link href="/admin/settings">Organization settings</Link>
+            </li>
+          )}
+        </ul>
+      </nav>
+      <SignOutButton />
+    </Page>
   );
 }

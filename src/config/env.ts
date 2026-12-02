@@ -9,6 +9,8 @@ const httpUrl = z.url({
   error: "must be an http:// or https:// URL",
 });
 
+const optionalText = z.preprocess((value) => (value === "" ? undefined : value), z.string().optional());
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"], {
@@ -23,6 +25,38 @@ const envSchema = z.object({
   TEST_DATABASE_URL: postgresUrl.optional(),
   TEST_MIGRATION_DATABASE_URL: postgresUrl.optional(),
   APP_BASE_URL: httpUrl,
+  // Session and two-step keys are derived from this (Phase 2 D13).
+  APP_SECRET: z
+    .string({ error: "must be set" })
+    .regex(/^[A-Za-z0-9+/_-]+={0,2}$/, { error: "must be base64" })
+    .refine((value) => Buffer.from(value, "base64").length >= 32, {
+      error: "must hold at least 32 bytes",
+    }),
+  // Email is off when SMTP_HOST is empty (D14).
+  SMTP_HOST: optionalText,
+  SMTP_PORT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.coerce.number().int().min(1).max(65535).default(587),
+  ),
+  // True for TLS from the start (usually port 465). Otherwise STARTTLS is required.
+  SMTP_SECURE: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["true", "false"]).default("false"),
+  ),
+  SMTP_USER: optionalText,
+  SMTP_PASSWORD: optionalText,
+  SMTP_FROM: optionalText,
+}).superRefine((value, context) => {
+  if (value.SMTP_HOST && !value.SMTP_FROM) {
+    context.addIssue({ code: "custom", path: ["SMTP_FROM"], message: "must be set with SMTP_HOST" });
+  }
+  if (Boolean(value.SMTP_USER) !== Boolean(value.SMTP_PASSWORD)) {
+    context.addIssue({
+      code: "custom",
+      path: ["SMTP_PASSWORD"],
+      message: "must be set exactly when SMTP_USER is",
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;
