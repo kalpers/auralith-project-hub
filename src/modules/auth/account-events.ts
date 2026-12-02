@@ -9,6 +9,7 @@ export const NOTICE_KINDS = [
   "two_step_removed",
   "email_changed",
   "password_reset",
+  "admin_self_granted",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 

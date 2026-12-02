@@ -17,7 +17,7 @@ test.describe.configure({ mode: "serial", retries: 0 });
 
 let person: Page;
 let signedOut: Page;
-let ids: { adminId: string; userId: string };
+let ids: { adminId: string; userId: string; sbuId: string; groupId: string; projectKey: string };
 
 async function signIn(browser: Browser, email: string) {
   const page = await (await browser.newContext()).newPage();
@@ -34,12 +34,20 @@ function screens(): Record<string, string> {
   return {
     "/": "/",
     "/account": "/account",
+    "/admin/groups": "/admin/groups",
     "/admin/settings": "/admin/settings",
     "/admin/users": "/admin/users",
     "/admin/users/[userId]": `/admin/users/${ids.userId}`,
+    "/groups/[groupId]": `/groups/${ids.groupId}`,
     "/invitation": "/invitation",
+    "/projects": "/projects",
+    "/projects/[key]": `/projects/${ids.projectKey}`,
+    "/projects/[key]/settings": `/projects/${ids.projectKey}/settings`,
     "/reset": "/reset",
     "/reset/complete": "/reset/complete",
+    "/sbus": "/sbus",
+    "/sbus/[sbuId]": `/sbus/${ids.sbuId}`,
+    "/sbus/[sbuId]/people/[userId]": `/sbus/${ids.sbuId}/people/${ids.userId}`,
     "/sign-in": "/sign-in",
     "/two-step-setup": "/two-step-setup",
   };
@@ -209,6 +217,11 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     `/admin/users/${ids.userId}`,
     "/admin/settings",
     "/two-step-setup",
+    "/projects",
+    `/projects/${ids.projectKey}`,
+    `/projects/${ids.projectKey}/settings`,
+    `/sbus/${ids.sbuId}`,
+    `/groups/${ids.groupId}`,
   ]) {
     await phone.goto(url);
     await expect(phone.locator("h1")).toBeVisible();
@@ -235,6 +248,15 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
   await admin.getByRole("link", { name: "Organization settings" }).click();
   await expect(phone.getByRole("heading", { level: 1, name: "Organization settings" })).toBeVisible();
   await expect(admin).toBeHidden();
+
+  // A project's sidebar is a drawer too.
+  await phone.goto(`/projects/${ids.projectKey}`);
+  const projectNav = phone.getByRole("navigation", { name: "Project" });
+  await expect(projectNav).toBeHidden();
+  await phone.getByRole("button", { name: /open project menu/ }).click();
+  await expect(projectNav.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expectAccessible(phone, "project drawer on a phone");
+  await phone.keyboard.press("Escape");
   await context.close();
 
   // The screens before sign-in.

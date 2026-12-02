@@ -14,16 +14,29 @@ const NEW_PASSWORD = "another good passphrase";
 const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/": "signed in",
   "/account": "signed in",
+  "/admin/groups": "admin",
   "/admin/settings": "admin",
   "/admin/users": "admin",
   "/admin/users/[userId]": "admin",
+  "/groups/[groupId]": "signed in",
   "/invitation": "public",
+  "/projects": "signed in",
+  "/projects/[key]": "signed in",
+  "/projects/[key]/settings": "signed in",
   "/reset": "public",
   "/reset/complete": "public",
+  "/sbus": "signed in",
+  "/sbus/[sbuId]": "signed in",
+  "/sbus/[sbuId]/people/[userId]": "signed in",
   "/sign-in": "public",
   "/two-step-setup": "signed in",
 };
-const address = (page: string) => page.replace("[userId]", crypto.randomUUID());
+const address = (page: string) =>
+  page
+    .replace("[userId]", crypto.randomUUID())
+    .replace("[sbuId]", crypto.randomUUID())
+    .replace("[groupId]", crypto.randomUUID())
+    .replace("[key]", "WEB");
 
 // Tests share one database and build on each other.
 // A retry would start again with the accounts already there.

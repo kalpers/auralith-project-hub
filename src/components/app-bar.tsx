@@ -1,4 +1,4 @@
-import { Settings, UserRound, Users } from "lucide-react";
+import { Building2, FolderKanban, Settings, UserRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { AppearanceChoice } from "./appearance-choice";
@@ -16,11 +16,16 @@ export type ShellAccount = {
   permissions: string[];
 };
 
-const ICONS = { "/admin/users": Users, "/admin/settings": Settings };
+const ICONS = {
+  "/admin/users": Users,
+  "/sbus": Building2,
+  "/admin/groups": UsersRound,
+  "/admin/settings": Settings,
+};
 
 /**
- * The top bar on every signed-in screen (Phase 3, D7): the name mark and the person menu. Later
- * phases add projects, search, create and notifications here.
+ * The top bar on every signed-in screen (Phase 3, D7): the name mark, projects and SBUs (Phase 4) and
+ * the person menu. Later phases add search, create and notifications here.
  */
 export function AppBar({ account }: { account: ShellAccount }) {
   const admin = adminPlacesFor(account.permissions);
@@ -33,6 +38,22 @@ export function AppBar({ account }: { account: ShellAccount }) {
           <Logo />
           <span className="sr-only"> home</span>
         </Link>
+        <nav aria-label="Main" className="flex items-center gap-1">
+          <Link
+            href="/projects"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium hover:bg-hover"
+          >
+            <FolderKanban aria-hidden size={16} />
+            <span className="sr-only sm:not-sr-only">Projects</span>
+          </Link>
+          <Link
+            href="/sbus"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium hover:bg-hover"
+          >
+            <Building2 aria-hidden size={16} />
+            <span className="sr-only sm:not-sr-only">SBUs</span>
+          </Link>
+        </nav>
         <div className="ml-auto flex items-center gap-2">
           <Menu
             label={`Your account, ${account.name}`}

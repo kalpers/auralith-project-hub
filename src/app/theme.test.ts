@@ -8,6 +8,7 @@ import { readTokens, SURFACES, token, TOKENS } from "../../tests/helpers/theme-t
 const TEXT = 4.5;
 const NON_TEXT = 3;
 const STATES = ["success", "warning", "danger", "info"];
+const PROJECT_COLORS = ["teal", "green", "olive", "ochre", "rust", "rose", "plum", "slate"];
 
 type Pair = [foreground: string, background: string, minimum: number];
 
@@ -32,11 +33,16 @@ const pairs: Pair[] = [
     ["color-fg", `color-${state}-soft`, TEXT],
     ["color-focus", `color-${state}-soft`, NON_TEXT],
   ]),
+  // Initials on a project's color, and the color tile against every surface (Phase 4 D12).
+  ...PROJECT_COLORS.flatMap((color): Pair[] => [
+    ["color-on-project", `color-project-${color}`, TEXT],
+    ...SURFACES.map((surface): Pair => [`color-project-${color}`, surface, NON_TEXT]),
+  ]),
 ];
 
 describe("theme tokens", () => {
   it("are all read from globals.css", () => {
-    expect(TOKENS.size).toBe(22);
+    expect(TOKENS.size).toBe(31);
   });
 
   for (const mode of ["light", "dark"] as const) {

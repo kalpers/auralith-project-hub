@@ -1,10 +1,14 @@
-import { and, asc, count, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import {
   accountNotices,
+  groupMemberships,
   organizationRoleAssignments,
   organizations,
+  projectRoleGrants,
+  sbuMemberships,
+  sbus,
   twoStepCredentials,
   users,
 } from "@/db/schema";
@@ -18,6 +22,7 @@ import { cancelLinks, createLink, type LinkPurpose } from "@/modules/auth/accoun
 import { endSessions } from "@/modules/auth/sessions";
 import { deleteTwoStep } from "@/modules/auth/two-step";
 import { requirePermission, type Actor } from "@/modules/permissions/authorize";
+import { removeSbuAdminRoles } from "@/modules/sbus/admin-roles";
 
 export const FORMER_USER_NAME = "Former user";
 
@@ -85,9 +90,18 @@ async function removeAdminRole(tx: Transaction, userId: string): Promise<boolean
   return removed.length > 0;
 }
 
-type SimpleEvent = Exclude<
+type SimpleEvent = Extract<
   AuditEventName,
-  "auth.signed-in" | "auth.sign-in-failed" | "users.link-created"
+  | "auth.unlocked"
+  | "auth.two-step-removed"
+  | "organization.admin-added"
+  | "organization.admin-removed"
+  | "users.invited"
+  | "users.name-changed"
+  | "users.email-changed"
+  | "users.deactivated"
+  | "users.reactivated"
+  | "users.anonymized"
 >;
 
 async function audit(
@@ -125,7 +139,28 @@ export async function getUser(database: Database, actor: Actor | null, userId: s
       .from(users)
       .where(and(eq(users.id, userId), eq(users.organizationId, organizationId)));
     if (!user) throw new AppError("not_found");
-    return user;
+
+    // Counts only for groups and projects, whose names an organization admin may not see (D9, D15).
+    const memberOf = await tx
+      .select({ name: sbus.name })
+      .from(sbuMemberships)
+      .innerJoin(sbus, eq(sbus.id, sbuMemberships.sbuId))
+      .where(eq(sbuMemberships.userId, user.id))
+      .orderBy(asc(sql`lower(${sbus.name})`));
+    const [inGroups] = await tx
+      .select({ total: count() })
+      .from(groupMemberships)
+      .where(eq(groupMemberships.userId, user.id));
+    const [granted] = await tx
+      .select({ total: countDistinct(projectRoleGrants.projectId) })
+      .from(projectRoleGrants)
+      .where(eq(projectRoleGrants.userId, user.id));
+    return {
+      ...user,
+      sbuNames: memberOf.map(({ name }) => name),
+      groupCount: inGroups.total,
+      directGrantCount: granted.total,
+    };
   });
 }
 
@@ -316,6 +351,7 @@ export async function deactivateUser(
       .where(eq(users.id, user.id));
     await endSessions(tx, user.id);
     await cancelLinks(tx, user.id);
+    await removeSbuAdminRoles(tx, actor!, user);
     await audit(tx, actor!, user, "users.deactivated");
   });
 }
@@ -364,6 +400,9 @@ export async function anonymizeUser(
       })
       .where(eq(users.id, user.id));
     await deleteTwoStep(tx, user.id);
+    await tx.delete(sbuMemberships).where(eq(sbuMemberships.userId, user.id));
+    await tx.delete(groupMemberships).where(eq(groupMemberships.userId, user.id));
+    await tx.delete(projectRoleGrants).where(eq(projectRoleGrants.userId, user.id));
     await tx.delete(accountNotices).where(eq(accountNotices.userId, user.id));
     await audit(tx, actor!, user, "users.anonymized");
   });

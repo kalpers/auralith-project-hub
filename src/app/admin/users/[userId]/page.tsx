@@ -114,10 +114,24 @@ export default async function UserPage({ params }: { params: Promise<{ userId: s
       )}
       {can.has("users.manage") && (
         <Section title="Account">
-          {(user.status === "active" || user.status === "invited") &&
-            button(deactivateUserAction, "Deactivate")}
+          {(user.status === "active" || user.status === "invited") && (
+            <>
+              <p className="text-sm text-muted">
+                Deactivating also ends any SBU administrator roles. Memberships and access stay,
+                with no effect until the account is reactivated.
+              </p>
+              {button(deactivateUserAction, "Deactivate")}
+            </>
+          )}
           {user.status === "deactivated" && (
             <>
+              <p className="text-sm">
+                Reactivating restores membership of{" "}
+                {user.sbuNames.length > 0 ? user.sbuNames.join(", ") : "no SBUs"},{" "}
+                {user.groupCount} {user.groupCount === 1 ? "group" : "groups"} and direct roles
+                on {user.directGrantCount} {user.directGrantCount === 1 ? "project" : "projects"}.
+                SBU administrator roles don&apos;t return.
+              </p>
               {button(reactivateUserAction, "Reactivate")}
               <Notice kind="danger">
                 Anonymizing removes the name and email address. It can&apos;t be undone.

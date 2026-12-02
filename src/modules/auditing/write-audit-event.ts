@@ -13,6 +13,8 @@ export async function writeAuditEvents<E extends AuditEventName>(
     event: E;
     actor: AuditActor;
     requestId?: string;
+    /** Set for every event about an SBU, its groups or its projects (Phase 4 D23). */
+    sbuId?: string | null;
     targets: { type: string; id: string; details: AuditDetails<E> }[];
   },
 ): Promise<void> {
@@ -23,6 +25,7 @@ export async function writeAuditEvents<E extends AuditEventName>(
       event: input.event,
       actorType: input.actor.type,
       actorUserId: input.actor.type === "user" ? input.actor.userId : null,
+      sbuId: input.sbuId ?? null,
       targetType: target.type,
       targetId: target.id,
       details: parseAuditDetails(input.event, target.details),
@@ -40,6 +43,7 @@ export async function writeAuditEvent<E extends AuditEventName>(
     actor: AuditActor;
     target: { type: string; id: string };
     details: AuditDetails<E>;
+    sbuId?: string | null;
     requestId?: string;
   },
 ): Promise<void> {
@@ -47,6 +51,7 @@ export async function writeAuditEvent<E extends AuditEventName>(
     organizationId: input.organizationId,
     event: input.event,
     actor: input.actor,
+    sbuId: input.sbuId,
     requestId: input.requestId,
     targets: [{ ...input.target, details: input.details }],
   });

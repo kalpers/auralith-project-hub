@@ -2,12 +2,23 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { requirePageAccount } from "@/http/current-actor";
+import type { ProjectColor } from "@/modules/permissions/project-permissions";
 
 import { AdminSidebar } from "./admin-sidebar";
 import { AppBar } from "./app-bar";
 import { adminPlacesFor } from "./nav-items";
+import { ProjectAvatar } from "./project-avatar";
+import { ProjectSidebar } from "./project-sidebar";
 import { SidebarFrame } from "./sidebar-frame";
 import { SIDEBAR_COOKIE } from "./sidebar-state";
+
+/** What a project's screens show in the project sidebar. */
+export type ProjectHeader = {
+  key: string;
+  name: string;
+  color: ProjectColor;
+  mayAdminister: boolean;
+};
 
 const WIDTHS = {
   /** Forms and text: a readable line length. */
@@ -29,7 +40,7 @@ export async function Page({
 }: {
   title: string;
   children: ReactNode;
-  sidebar?: "admin";
+  sidebar?: "admin" | { project: ProjectHeader };
   /** Above the title, such as a link back. */
   before?: ReactNode;
   /** Beside the title. */
@@ -52,6 +63,38 @@ export async function Page({
     </main>
   );
   const places = sidebar === "admin" ? adminPlacesFor(account.permissions) : [];
+  const startCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
+
+  if (sidebar && sidebar !== "admin") {
+    const { project } = sidebar;
+    return (
+      <>
+        <AppBar account={account} />
+        <SidebarFrame
+          title={project.name}
+          label="Project"
+          startCollapsed={startCollapsed}
+          sidebar={
+            <ProjectSidebar
+              projectKey={project.key}
+              mayAdminister={project.mayAdminister}
+              header={
+                <div className="flex items-center gap-2">
+                  <ProjectAvatar projectKey={project.key} color={project.color} size={28} />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{project.name}</p>
+                    <p className="text-xs text-muted">{project.key}</p>
+                  </div>
+                </div>
+              }
+            />
+          }
+        >
+          {content}
+        </SidebarFrame>
+      </>
+    );
+  }
 
   return (
     <>
@@ -60,7 +103,7 @@ export async function Page({
         <SidebarFrame
           title="Administration"
           label="Administration"
-          startCollapsed={(await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed"}
+          startCollapsed={startCollapsed}
           sidebar={<AdminSidebar places={places.map(({ href, label }) => ({ href, label }))} />}
         >
           {content}

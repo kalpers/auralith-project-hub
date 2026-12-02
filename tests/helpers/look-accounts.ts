@@ -1,12 +1,25 @@
 import { loadLocalEnv, switchToTestDatabase } from "../../src/config/tooling-env";
 import { closeDatabase, getDatabase } from "../../src/db";
-import { organizationRoleAssignments, organizations, users } from "../../src/db/schema";
+import {
+  groupMemberships,
+  groups,
+  organizationRoleAssignments,
+  organizations,
+  projectRoleGrants,
+  projectRolePermissions,
+  projects,
+  sbuMemberships,
+  sbus,
+  users,
+} from "../../src/db/schema";
+import { ROLE_DEFAULTS } from "../../src/modules/permissions/project-permissions";
 import { ensureOrganization } from "../../src/modules/organization/ensure-organization";
 import { hashPassword } from "../../src/modules/auth/password-hash";
 
 /**
  * Accounts for the look-and-feel browser test, made directly in the test database, so that file
- * doesn't depend on what other files did. Prints their IDs. Test database only.
+ * doesn't depend on what other files did: the admin also runs an SBU with a group and a project
+ * (Phase 4), so every screen has something to show. Prints their IDs. Test database only.
  */
 async function main() {
   const [adminEmail, userEmail, password] = process.argv.slice(2);
@@ -29,7 +42,43 @@ async function main() {
   await database
     .insert(organizationRoleAssignments)
     .values({ organizationId: organization.id, userId: adminId, role: "admin" });
-  console.log(JSON.stringify({ adminId, userId }));
+  const organizationId = organization.id;
+  const [sbu] = await database
+    .insert(sbus)
+    .values({ organizationId, name: "Field Research" })
+    .returning({ id: sbus.id });
+  await database.insert(sbuMemberships).values([
+    { organizationId, sbuId: sbu.id, userId: adminId, role: "admin" },
+    { organizationId, sbuId: sbu.id, userId, role: "member" },
+  ]);
+  const [group] = await database
+    .insert(groups)
+    .values({ organizationId, sbuId: sbu.id, name: "Reviewers" })
+    .returning({ id: groups.id });
+  await database.insert(groupMemberships).values({ organizationId, groupId: group.id, userId });
+  await database.insert(groups).values({ organizationId, sbuId: null, name: "Support desk" });
+  const [project] = await database
+    .insert(projects)
+    .values({
+      organizationId,
+      sbuId: sbu.id,
+      key: "LOOK",
+      name: "Survey tools",
+      description: "Instruments and forms for field surveys.",
+      leadUserId: adminId,
+      color: "plum",
+      template: "scrum",
+    })
+    .returning({ id: projects.id, key: projects.key });
+  await database
+    .insert(projectRoleGrants)
+    .values({ organizationId, projectId: project.id, role: "member", sbuId: sbu.id });
+  await database
+    .insert(projectRolePermissions)
+    .values(ROLE_DEFAULTS.member.map((permission) => ({ projectId: project.id, role: "member" as const, permission })));
+  console.log(
+    JSON.stringify({ adminId, userId, sbuId: sbu.id, groupId: group.id, projectKey: project.key }),
+  );
   await closeDatabase();
 }
 

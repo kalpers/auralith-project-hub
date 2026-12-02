@@ -1,6 +1,16 @@
 import { z } from "zod";
 
+import {
+  ADJUSTABLE_ROLES,
+  PROJECT_PERMISSIONS,
+  PROJECT_ROLES,
+  PROJECT_TEMPLATES,
+} from "@/modules/permissions/project-permissions";
+
 const none = z.strictObject({});
+const person = z.strictObject({ userId: z.uuid() });
+const role = z.enum(PROJECT_ROLES).nullable();
+const codes = z.array(z.enum(PROJECT_PERMISSIONS));
 
 /**
  * Every audit event and the details it may hold: IDs and small values only (Phase 1 D7).
@@ -37,6 +47,32 @@ export const auditEventDefinitions = {
   "users.deactivated": none,
   "users.reactivated": none,
   "users.anonymized": none,
+  "sbus.created": none,
+  "sbus.renamed": none,
+  "sbus.member-added": person,
+  "sbus.member-removed": person,
+  "sbus.admin-added": person,
+  "sbus.admin-removed": person,
+  "sbus.access-self-granted": z.strictObject({ role: z.enum(["member", "admin"]) }),
+  "groups.created": none,
+  "groups.renamed": none,
+  "groups.deleted": none,
+  "groups.member-added": person,
+  "groups.member-removed": person,
+  "groups.access-self-granted": none,
+  "projects.created": z.strictObject({ template: z.enum(PROJECT_TEMPLATES) }),
+  "projects.updated": none,
+  "projects.access-changed": z.strictObject({
+    principalType: z.enum(["user", "group", "sbu"]),
+    principalId: z.uuid(),
+    before: role,
+    after: role,
+  }),
+  "projects.role-changed": z.strictObject({
+    role: z.enum(ADJUSTABLE_ROLES),
+    added: codes,
+    removed: codes,
+  }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

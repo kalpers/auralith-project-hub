@@ -28,6 +28,25 @@ export function Field({
   );
 }
 
+export function TextArea({
+  label,
+  hint,
+  ...input
+}: { label: string; hint?: string } & ComponentProps<"textarea">) {
+  return (
+    <label className="block w-full max-w-xl text-sm font-medium">
+      {label}
+      <textarea
+        autoComplete="off"
+        rows={4}
+        {...input}
+        className={`mt-1 text-base font-normal ${inputClass}`}
+      />
+      {hint && <span className="mt-1 block font-normal text-muted">{hint}</span>}
+    </label>
+  );
+}
+
 export function Select({
   label,
   children,

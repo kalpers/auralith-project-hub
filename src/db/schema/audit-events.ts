@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { organizations } from "./organizations";
+import { sbus } from "./sbus";
 import { users } from "./users";
 
 /** Append-only: triggers refuse UPDATE, DELETE and TRUNCATE, and the runtime role may only add. */
@@ -15,6 +16,8 @@ export const auditEvents = pgTable(
     event: text("event").notNull(),
     actorType: text("actor_type", { enum: ["system", "user"] }).notNull(),
     actorUserId: uuid("actor_user_id").references(() => users.id),
+    // The SBU the event was about, at the time (Phase 4 D23).
+    sbuId: uuid("sbu_id").references(() => sbus.id),
     targetType: text("target_type").notNull(),
     targetId: uuid("target_id").notNull(),
     details: jsonb("details").$type<Record<string, unknown>>().notNull(),
@@ -28,6 +31,7 @@ export const auditEvents = pgTable(
       sql`(${table.actorType} = 'user') = (${table.actorUserId} is not null)`,
     ),
     index("audit_events_organization_time_index").on(table.organizationId, table.occurredAt),
+    index("audit_events_sbu_time_index").on(table.sbuId, table.occurredAt),
     index("audit_events_target_index").on(table.targetType, table.targetId),
   ],
 );

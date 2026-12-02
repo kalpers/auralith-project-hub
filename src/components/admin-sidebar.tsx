@@ -1,16 +1,21 @@
 "use client";
 
-import { Settings, Users } from "lucide-react";
+import { Building2, Settings, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ICONS = { "/admin/users": Users, "/admin/settings": Settings };
+const ICONS = {
+  "/admin/users": Users,
+  "/sbus": Building2,
+  "/admin/groups": UsersRound,
+  "/admin/settings": Settings,
+};
 
 /** The administration screens, with the current one marked (Phase 3, D8). */
 export function AdminSidebar({
   places,
 }: {
-  places: { href: "/admin/users" | "/admin/settings"; label: string }[];
+  places: { href: keyof typeof ICONS; label: string }[];
 }) {
   const pathname = usePathname();
   return (

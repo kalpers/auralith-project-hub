@@ -20,6 +20,8 @@ const NOTICE_TEXT: Record<NoticeKind, string> = {
     "An administrator changed the email address on your account. If you didn't ask for this, speak to your administrators.",
   password_reset:
     "Your password was reset with a link, and you were signed out everywhere. If this wasn't you, speak to your administrators.",
+  admin_self_granted:
+    "An organization administrator gave themselves access to an SBU or group that can open projects in your SBU. The audit log shows who.",
 };
 
 export function noticeText(kind: NoticeKind): string {

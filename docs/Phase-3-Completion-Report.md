@@ -1,6 +1,6 @@
 # Phase 3 Completion Report
 
-**Status: awaiting owner review, 2026-12-02.**
+**Status: accepted by the owner, 2026-12-02. Committed and pushed (`91c7407`); CI passed.**
 
 ## Summary
 
@@ -67,7 +67,7 @@ Reviewed and applied to the development database, where the existing account got
 | Rules broken on purpose | A low-contrast `--color-muted` failed 4 contrast tests; a `text-red-500` class in `logo.tsx` failed the raw-color test; both were reverted and the tests passed again. An icon button without a name, added to a live page, is reported by axe as `button-name` in a permanent browser test |
 | Atlassian names, icons, colors or copy | Searched outside `docs/` for Atlassian product names and Atlassian blues: none in the product. A sample blue I had used in the raw-color test was replaced with a neutral value |
 | Permission matrix | 27 protected commands and queries for 8 kinds of actor, now including `setMyAppearance`. `getMyAppearance` has its own check: with every account set to dark, only the three signed-in actors read "dark"; anonymous, invited, deactivated, ended-session and another user's session read "system". It fails if an operation is exported without an entry |
-| CI | Not run: the changes aren't committed or pushed |
+| CI | Passed on `91c7407`, as reported by the owner, 2026-12-02 |
 
 Tests ran in PowerShell. During development I ran the browser tests once from Git Bash; every result above comes from PowerShell.
 
