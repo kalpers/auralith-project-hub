@@ -18,7 +18,9 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate && tsx src/cli/db-roles.ts",
+    "db:roles": "tsx src/cli/db-roles.ts",
+    "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
     "@next/env": "16.4.6",

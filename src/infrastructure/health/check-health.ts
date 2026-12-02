@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
 
-import type { Database } from "@/db";
+import { getDatabase, type Database } from "@/db";
 
-export async function isDatabaseHealthy(getDatabase: () => Database): Promise<boolean> {
+/** Whether the database answers. Screens call this rather than importing the database (D20). */
+export async function isDatabaseHealthy(connect: () => Database = getDatabase): Promise<boolean> {
   try {
-    await getDatabase().execute(sql`select 1`);
+    await connect().execute(sql`select 1`);
     return true;
   } catch {
     return false;

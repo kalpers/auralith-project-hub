@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 
-import { loadLocalEnv, requireTestDatabaseUrl, testWebProcessEnv } from "../../src/config/tooling-env";
+import { loadLocalEnv, testWebProcessEnv } from "../../src/config/tooling-env";
 import { recreateTestDatabase } from "./test-database";
 
 async function main() {
   const mode = process.argv[2] === "start" ? "start" : "dev";
   loadLocalEnv();
-  await recreateTestDatabase(requireTestDatabaseUrl());
+  await recreateTestDatabase();
 
   const child = spawn(
     process.execPath,

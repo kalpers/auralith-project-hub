@@ -7,7 +7,7 @@
 | Phase | Name | Feature areas |
 |---|---|---|
 | 0 | Project bootstrap: web process, database, tests and CI running (port) | None |
-| 1 | Database foundation: conventions, transactions, errors, outbox, idempotency, audit table, background jobs, seeds (port) | 16.3 (table), README 7.7 |
+| 1 | Database foundation: conventions, transactions, errors, outbox, idempotency, audit table, background jobs, seeds, owner and runtime database roles, a minimal organization table (port) | 16.3 (table), README 7.7 |
 | 2 | Organization, accounts and sign-in: first admin, invitations, passwords, two-step, SMTP (port) | 16.1 |
 | 3 | App shell and look and feel: top bar, sidebar, theme tokens, light and dark modes, shared components | Project decisions |
 | 4 | SBUs, groups, projects, project roles and the permission engine | 1.1, 1.2, 1.4, 12.1 to 12.4, 12.8 |

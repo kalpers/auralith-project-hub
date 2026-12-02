@@ -1,6 +1,6 @@
 # Phase 0 Completion Report
 
-**Status: awaiting owner review, 2026-12-02.**
+**Status: accepted by the owner, 2026-12-02. Committed and pushed (`9919db5`).**
 
 ## Summary
 

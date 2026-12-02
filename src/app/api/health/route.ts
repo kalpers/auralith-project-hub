@@ -1,10 +1,9 @@
-import { getDatabase } from "@/db";
 import { isDatabaseHealthy } from "@/infrastructure/health/check-health";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const healthy = await isDatabaseHealthy(getDatabase);
+  const healthy = await isDatabaseHealthy();
 
   return Response.json(
     { status: healthy ? "ok" : "error", database: healthy ? "connected" : "unavailable" },

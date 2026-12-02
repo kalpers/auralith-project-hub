@@ -26,6 +26,12 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, [name]: value })).toThrow(name);
   });
 
+  it("checks the owner's URLs are database URLs, and treats an empty one as unset", () => {
+    expect(() => parseEnv({ ...valid, MIGRATION_DATABASE_URL: "mysql://x@y/z" })).toThrow("MIGRATION_DATABASE_URL");
+    expect(() => parseEnv({ ...valid, TEST_MIGRATION_DATABASE_URL: "x" })).toThrow("TEST_MIGRATION_DATABASE_URL");
+    expect(parseEnv({ ...valid, MIGRATION_DATABASE_URL: "" }).MIGRATION_DATABASE_URL).toBeUndefined();
+  });
+
   it("never puts values in the error", () => {
     let message = "";
     try {

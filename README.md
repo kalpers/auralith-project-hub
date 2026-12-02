@@ -98,7 +98,8 @@ Access is decided in one place, the `permissions` module. A user can act on a wo
 - `snake_case` names, UUID primary keys, `TIMESTAMPTZ` for instants.
 - `organization_id` on organization-owned tables.
 - Constrained strings instead of native enums for lifecycle states.
-- Generated, reviewed migrations only. Applied migrations are never edited.
+- Generated, reviewed migrations only, using `drizzle-kit generate --custom` for SQL Drizzle can't express (such as triggers). Applied migrations are never edited.
+- Two database roles. The owner holds the schema and runs migrations. The runtime role, used by the web process, seeds and tests, can't change the schema or truncate, and can only read and add audit rows.
 
 ## 9. Errors and logging
 
@@ -117,4 +118,12 @@ An SBU admin creates a Scrum project. A lead adds an epic and stories, ranks the
 
 ## 11. Local setup
 
-Not built yet. Phase 0 sets it up: Node 26 and Docker, copy `.env.example` to `.env`, replace `change_me`, then `npm ci`, `docker compose up -d --wait` and `npm run dev`.
+Node 26 and Docker. Copy `.env.example` to `.env` and replace the two placeholder passwords with different random values. Then:
+
+```text
+npm ci
+docker compose up -d --wait
+npm run db:migrate    # as the owner, then sets up the runtime role
+npm run db:seed       # creates the one organization
+npm run dev           # http://127.0.0.1:3200
+```

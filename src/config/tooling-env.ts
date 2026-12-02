@@ -25,6 +25,29 @@ export function requireTestDatabaseUrl(): string {
   return url;
 }
 
+/**
+ * The owner's URL for the test database, used to recreate it, migrate it and inject faults in
+ * tests. The same database as TEST_DATABASE_URL, under a different role.
+ */
+export function requireTestMigrationDatabaseUrl(): string {
+  const url = parseEnv(process.env).TEST_MIGRATION_DATABASE_URL;
+  if (!url) throw new Error("TEST_MIGRATION_DATABASE_URL is not set");
+  assertSafeTestDatabaseUrl(url);
+  const owner = new URL(url);
+  const runtime = new URL(requireTestDatabaseUrl());
+  if (owner.host !== runtime.host || owner.pathname !== runtime.pathname) {
+    throw new Error("TEST_MIGRATION_DATABASE_URL must name the same database as TEST_DATABASE_URL");
+  }
+  return url;
+}
+
+/** The role that owns the schema, for migrations and db:roles (Phase 1 D5, D6). */
+export function requireMigrationDatabaseUrl(): string {
+  const url = getEnv().MIGRATION_DATABASE_URL;
+  if (!url) throw new Error("MIGRATION_DATABASE_URL is not set");
+  return url;
+}
+
 /** Points this process at the test database. Must run before the first getEnv(). */
 export function switchToTestDatabase(): void {
   const url = requireTestDatabaseUrl();

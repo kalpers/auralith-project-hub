@@ -1,11 +1,10 @@
 import { PRODUCT_NAME } from "@/config/product";
-import { getDatabase } from "@/db";
 import { isDatabaseHealthy } from "@/infrastructure/health/check-health";
 
 export const dynamic = "force-dynamic";
 
 export default async function StartPage() {
-  const database = await isDatabaseHealthy(getDatabase);
+  const database = await isDatabaseHealthy();
 
   return (
     <main className="mx-auto max-w-xl p-8">
