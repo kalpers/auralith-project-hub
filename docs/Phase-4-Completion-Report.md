@@ -1,6 +1,6 @@
 # Phase 4 Completion Report
 
-**Status: built and validated, awaiting owner review. Not committed.**
+**Status: accepted by the owner, 2026-12-02. Committed and pushed (`010b16c`, CI fix `8ef1dba`); CI passed.**
 
 ## Summary
 
@@ -77,7 +77,7 @@ Reviewed and applied with `npm run db:migrate` to the development database, whic
 | Theme tokens | 31 tokens pass the contrast test in both modes, including every project color with its initials. No raw colors |
 | Atlassian names, icons, colors or copy | None in the changed and new files outside `docs/` |
 | Secrets | None in the changed and new files |
-| CI | The first push failed one browser test: on Linux, `/` at 320 px was 352 px wide. Phase 4's Projects and SBUs links left the top bar about 320 px wide on Windows, and Linux's wider fonts pushed it over. The short name in the top bar may now shrink and truncate, while the icons and person menu keep their size. Locally, with letter spacing widened to stand in for wider fonts, `/` measured 323 to 369 px before the fix and 320 px after. Lint, typecheck, unit tests (359), browser tests with `next dev` (24) and against the production build (24) pass. CI has not run again; it runs on your next push |
+| CI | The first push failed one browser test: on Linux, `/` at 320 px was 352 px wide. Phase 4's Projects and SBUs links left the top bar about 320 px wide on Windows, and Linux's wider fonts pushed it over. The short name in the top bar may now shrink and truncate, while the icons and person menu keep their size. Locally, with letter spacing widened to stand in for wider fonts, `/` measured 323 to 369 px before the fix and 320 px after. Lint, typecheck, unit tests (359), browser tests with `next dev` (24) and against the production build (24) pass. CI passed on `8ef1dba`, as reported by the owner, 2026-12-02 |
 
 Tests ran in PowerShell.
 
