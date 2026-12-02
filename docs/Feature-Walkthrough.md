@@ -1,33 +1,35 @@
 # Feature Walkthrough
 
-The Jira-style features to review with the owner, one area at a time. **Status: draft for owner review, 2026-12-02. No area is approved yet.**
+The Jira-style features to review with the owner, one area at a time. All 18 areas were approved by the owner as recommended, 2026-12-02.
 
-Each area below lists proposed decisions with IDs (such as 4.3), which later plans and tests refer to. The owner can approve an area as recommended, or change any line. Once approved, the sections below the table win where they differ from it.
+Each area below lists proposed decisions with IDs (such as 4.3), which later plans and tests refer to. The sections below the table hold the approved decisions. Where they differ from the table, the sections win.
 
 | Area | Proposed v1 | Proposed Later | Approved |
 |---|---|---|---|
-| 1. Projects and SBUs | Projects in SBUs, project keys, leads, components, share with another SBU, archive, project templates (Scrum, Kanban, Basic) | Personal projects, cross-project programs | Pending |
-| 2. Work items | Types (epic, story, task, bug, subtask), keys, standard fields, description editor, subtasks, links between items, clone, watchers, labels | Item templates, checklists | Pending |
-| 3. Workflows | Statuses in three categories, transitions, workflow editor, transition rules, resolutions, starter workflows | Per-type workflows, transition screens, approvals | Pending |
-| 4. Boards | Kanban and Scrum boards, columns mapped to statuses, drag and drop, limits per column, swimlanes, quick filters, live updates | Boards across several projects, card layout settings | Pending |
-| 5. Backlog and sprints | Ranked backlog, sprint planning, start and complete sprint, sprint goal, carry-over, estimates in story points or hours | Parallel sprints, capacity planning | Pending |
-| 6. Hierarchy and timeline | Epic to item to subtask, epic progress, timeline view of epics with dates and dependencies | Levels above epic, cross-project plans | Pending |
-| 7. Custom fields | Field types, per-project fields, required fields, field order on the item screen | Calculated fields, cascading selects | Pending |
-| 8. Search and filters | Filter builder, a text filter language, saved and shared filters, bulk edit, list view with chosen columns | Filter subscriptions by email | Pending |
-| 9. Comments, history and time | Comments with replies, mentions and reactions, full change history, activity, work logs and time remaining | Comment visibility limited to a role | Pending |
-| 10. Files | Attachments on items with previews, paste images into descriptions | Search inside files | Pending |
-| 11. Notifications and watching | Watch items, in-app and email, per-person choices, mentions, due-date reminders | Digests, chat integrations | Pending |
-| 12. Permissions | Groups, project roles, project permissions, restricted items, access requests | Shared permission schemes, inspection tool | Pending |
-| 13. Releases and components | Versions with dates, fix version and affects version, release and archive, release notes | Release approvals, deployment tracking | Pending |
-| 14. Reports and dashboards | Burndown, velocity, sprint report, cumulative flow, created vs resolved; dashboards with gadgets | Custom report builder, chart export | Pending |
-| 15. Home and profiles | Your work: assigned, reported, watched, recent; profiles | Personal analytics | Pending |
-| 16. Administration | Users, groups, password reset, two-step, audit log, settings, global lists (types, priorities, resolutions) | SSO, automation rules | Pending |
-| 17. Import and export | CSV export of filter results, CSV import into a project | Jira import, Excel export, backups in the app | Pending |
-| 18. Other | Plain links to Knowledge Hub pages | Knowledge Hub integration, code host integration, public API and webhooks, AI features (service desk, forms and goals: No) | Pending |
+| 1. Projects and SBUs | Projects in SBUs, project keys, leads, components, share with another SBU, archive, project templates (Scrum, Kanban, Basic) | Personal projects, cross-project programs | Yes, 2026-12-02 |
+| 2. Work items | Types (epic, story, task, bug, subtask), keys, standard fields, description editor, subtasks, links between items, clone, watchers, labels | Item templates, checklists | Yes, 2026-12-02 |
+| 3. Workflows | Statuses in three categories, transitions, workflow editor, transition rules, resolutions, starter workflows | Per-type workflows, transition screens, approvals | Yes, 2026-12-02 |
+| 4. Boards | Kanban and Scrum boards, columns mapped to statuses, drag and drop, limits per column, swimlanes, quick filters, live updates | Boards across several projects, card layout settings | Yes, 2026-12-02 |
+| 5. Backlog and sprints | Ranked backlog, sprint planning, start and complete sprint, sprint goal, carry-over, estimates in story points or hours | Parallel sprints, capacity planning | Yes, 2026-12-02 |
+| 6. Hierarchy and timeline | Epic to item to subtask, epic progress, timeline view of epics with dates and dependencies | Levels above epic, cross-project plans | Yes, 2026-12-02 |
+| 7. Custom fields | Field types, per-project fields, required fields, field order on the item screen | Calculated fields, cascading selects | Yes, 2026-12-02 |
+| 8. Search and filters | Filter builder, a text filter language, saved and shared filters, bulk edit, list view with chosen columns | Filter subscriptions by email | Yes, 2026-12-02 |
+| 9. Comments, history and time | Comments with replies, mentions and reactions, full change history, activity, work logs and time remaining | Comment visibility limited to a role | Yes, 2026-12-02 |
+| 10. Files | Attachments on items with previews, paste images into descriptions | Search inside files | Yes, 2026-12-02 |
+| 11. Notifications and watching | Watch items, in-app and email, per-person choices, mentions, due-date reminders | Digests, chat integrations | Yes, 2026-12-02 |
+| 12. Permissions | Groups, project roles, project permissions, restricted items, access requests | Shared permission schemes, inspection tool | Yes, 2026-12-02 |
+| 13. Releases and components | Versions with dates, fix version and affects version, release and archive, release notes | Release approvals, deployment tracking | Yes, 2026-12-02 |
+| 14. Reports and dashboards | Burndown, velocity, sprint report, cumulative flow, created vs resolved; dashboards with gadgets | Custom report builder, chart export | Yes, 2026-12-02 |
+| 15. Home and profiles | Your work: assigned, reported, watched, recent; profiles | Personal analytics | Yes, 2026-12-02 |
+| 16. Administration | Users, groups, password reset, two-step, audit log, settings, global lists (types, priorities, resolutions) | SSO, automation rules | Yes, 2026-12-02 |
+| 17. Import and export | CSV export of filter results, CSV import into a project | Jira import, Excel export, backups in the app | Yes, 2026-12-02 |
+| 18. Other | Plain links to Knowledge Hub pages | Knowledge Hub integration, code host integration, public API and webhooks, AI features (service desk, forms and goals: No) | Yes, 2026-12-02 |
 
 ## Area 1: Projects and SBUs
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 1.1 | Only SBU admins create projects in their SBU. |
 | 1.2 | Each project has a name, a unique key of 2 to 10 capital letters (such as `WEB`), a lead, a description and an avatar color. |
@@ -40,7 +42,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 2: Work items
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 2.1 | Item types: Epic, Story, Task, Bug and Subtask. Organization admins can add types; each project chooses which it uses. |
 | 2.2 | Each item gets the next number in its project, shown as `KEY-123`. Numbers are never reused. |
@@ -55,7 +59,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 3: Workflows
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 3.1 | Every status belongs to one category: To do, In progress or Done. Boards, reports and progress use the categories. |
 | 3.2 | One workflow per project, made from a starter: Basic (To do, In progress, Done) or Software (Backlog, Selected, In progress, In review, Done). |
@@ -67,7 +73,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 4: Boards
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 4.1 | Each project has one board in v1, Scrum or Kanban from its template. |
 | 4.2 | Columns map to one or more statuses. Dragging a card to a column makes the transition; if it isn't allowed, the card returns with the reason. |
@@ -80,7 +88,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 5: Backlog and sprints
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 5.1 | Scrum projects have a backlog ranked by dragging. Subtasks follow their parent. |
 | 5.2 | Sprints have a name, goal, start and end date. Several can be planned; one is active per project in v1. |
@@ -91,7 +101,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 6: Hierarchy and timeline
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 6.1 | Three levels: Epic, then Story, Task or Bug, then Subtask. |
 | 6.2 | Epics show progress by count of items and by estimate, done against total. |
@@ -101,7 +113,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 7: Custom fields
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 7.1 | Field types: short text, long text (rich), number, date, date and time, single choice, multiple choice, person, people, checkbox and address (URL). |
 | 7.2 | Organization admins create fields; project admins choose which fields their project uses, per item type, and their order. |
@@ -111,7 +125,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 8: Search and filters
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 8.1 | A filter builder with field, operator and value pickers, and a text filter language for the same conditions, such as `project = WEB AND status category != Done AND assignee = me ORDER BY priority`. Both edit the same filter. The language is our own design. |
 | 8.2 | Full-text search over summaries, descriptions and comments, joined with field conditions. |
@@ -123,7 +139,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 9: Comments, history and time
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 9.1 | Comments with the rich editor, replies, mentions and emoji reactions. |
 | 9.2 | Authors edit or delete their own comments, marked edited. Project admins can delete any, audited. |
@@ -134,7 +152,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 10: Files
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 10.1 | Attachments on items. Anyone who can view the item can open them; every download checks permission and S3 files are never public. |
 | 10.2 | 100 MB per file by default, set by organization admins. Risky types (HTML, scripts, SVG) only download. |
@@ -144,7 +164,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 11: Notifications and watching
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 11.1 | The reporter, assignee and anyone who comments watch an item automatically, which can be turned off per person. Anyone who can view an item can watch it. |
 | 11.2 | Notices for: assigned to me, mentioned, comments, status changes and field changes on watched items, due date tomorrow, sprint started or completed in my projects, access requests. |
@@ -153,7 +175,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 12: Permissions
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 12.1 | Organization groups are managed by organization admins, and SBU groups by SBU admins. |
 | 12.2 | Project permissions: browse, create, edit, transition, assign, be assigned, comment, attach, log work, delete, manage sprints, manage releases, administer. |
@@ -167,7 +191,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 13: Releases and components
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 13.1 | Projects have versions with a name, description, start and release date. |
 | 13.2 | Items have fix versions and affects versions. |
@@ -177,7 +203,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 14: Reports and dashboards
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 14.1 | Reports: sprint burndown, velocity, sprint report, cumulative flow, created vs resolved, and control chart (cycle time). |
 | 14.2 | Dashboards are private or shared with groups, SBUs or projects, like filters. |
@@ -187,7 +215,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 15: Home and profiles
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 15.1 | Home ("Your work") shows items assigned to me, reported by me, watched, recently viewed, and my boards and projects. |
 | 15.2 | Profiles show name, initials, photo, title, SBUs and recent work the viewer can see. |
@@ -195,7 +225,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 16: Administration
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 16.1 | Accounts work as in the Knowledge Hub (its 13.1 to 13.6): first admin by command, invitations by email or one-time link, 12-character passwords, lockout, optional or required two-step sign-in, deactivate but never delete. |
 | 16.2 | Organization admins manage the global lists: item types, priorities, resolutions, link types and custom fields. |
@@ -204,7 +236,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 17: Import and export
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 17.1 | Export the current filter or list to CSV, only items the person can view, with the columns shown. |
 | 17.2 | Import CSV into one project, with a preview, field mapping and a dry run. It runs as a background job. |
@@ -213,7 +247,9 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 
 ## Area 18: Other
 
-| ID | Proposed decision |
+Approved by the owner as recommended, 2026-12-02:
+
+| ID | Decision |
 |---|---|
 | 18.1 | A Knowledge Hub page address pasted into a work item shows as a plain link. Deeper integration (shared sign-in, previews, creating a page from an item) comes later. |
 | 18.2 | Links to commits and pull requests in a code host come later. |

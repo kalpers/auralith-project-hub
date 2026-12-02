@@ -2,8 +2,6 @@
 
 Self-hosted, open source work tracking with Jira-like features. Sister product of Auralith Knowledge Hub (`../auralith-knowledge-hub`). `README.md` is the architecture contract, `docs/Feature-Walkthrough.md` holds approved features and `docs/Roadmap.md` the phases. Read the relevant parts of all three before working.
 
-**Planning stage:** the documents above are drafts awaiting owner approval. Build nothing until `docs/Phase-0-Implementation-Plan.md` is approved.
-
 ## Working protocol
 1. Work on the requested phase only. Build nothing from later phases, including placeholder tables.
 2. A phase starts with a plan in `docs/Phase-N-*.md` with a decision table (D1, D2...), a recommendation and a reason for each. Wait for owner approval before coding.

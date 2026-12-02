@@ -2,7 +2,7 @@
 
 Auralith Project Hub (working name) is a self-hosted, open source place for teams to plan and track work. Work items live in projects, projects belong to Strategic Business Units (SBUs), and teams move items through workflows on boards, backlogs and sprints. It is the sister product of Auralith Knowledge Hub.
 
-**Status: draft for owner review, 2026-12-02.**
+**Status: approved by the owner, 2026-12-02.**
 
 This file is the architecture contract. `docs/Feature-Walkthrough.md` holds the features (IDs such as 4.2 refer to it), and `docs/Roadmap.md` holds the phases. If this file conflicts with an approved feature decision, stop and raise it.
 

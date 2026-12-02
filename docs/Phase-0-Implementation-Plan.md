@@ -1,6 +1,6 @@
 # Phase 0: Project Bootstrap Implementation Plan
 
-**Status: draft for owner review, 2026-12-02.** Needs the product name and the reuse decision from `Project-Decisions.md` first.
+**Status: approved by the owner, 2026-12-02.**
 
 ## Purpose
 

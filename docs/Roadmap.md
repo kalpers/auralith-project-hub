@@ -1,8 +1,8 @@
 # Roadmap
 
-**Status: draft for owner review, 2026-12-02.** Each phase gets its own plan in `docs/`, owner approval, a build, a completion report and an owner review before the next begins.
+**Status: approved by the owner, 2026-12-02.** Each phase gets its own plan in `docs/`, owner approval, a build, a completion report and an owner review before the next begins.
 
-"Port" means the phase adapts proven code from Auralith Knowledge Hub instead of writing it again, if the owner approves reuse (`Project-Decisions.md`).
+"Port" means the phase adapts proven code from Auralith Knowledge Hub instead of writing it again, as the owner approved (`Project-Decisions.md`).
 
 | Phase | Name | Feature areas |
 |---|---|---|
