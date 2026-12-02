@@ -77,7 +77,7 @@ Reviewed and applied with `npm run db:migrate` to the development database, whic
 | Theme tokens | 31 tokens pass the contrast test in both modes, including every project color with its initials. No raw colors |
 | Atlassian names, icons, colors or copy | None in the changed and new files outside `docs/` |
 | Secrets | None in the changed and new files |
-| CI | Not run; the owner pushes |
+| CI | The first push failed one browser test: on Linux, `/` at 320 px was 352 px wide. Phase 4's Projects and SBUs links left the top bar about 320 px wide on Windows, and Linux's wider fonts pushed it over. The short name in the top bar may now shrink and truncate, while the icons and person menu keep their size. Locally, with letter spacing widened to stand in for wider fonts, `/` measured 323 to 369 px before the fix and 320 px after. Lint, typecheck, unit tests (359), browser tests with `next dev` (24) and against the production build (24) pass. CI has not run again; it runs on your next push |
 
 Tests ran in PowerShell.
 
@@ -136,7 +136,7 @@ Changed:
 - Users: `src/modules/organization/users.ts` (SBUs and grants on the user screen, deactivation and anonymizing).
 - Permissions: `src/modules/permissions/organization-permissions.ts`.
 - Theme: `src/app/globals.css`, `src/app/theme.test.ts`.
-- Components: `src/components/` (`admin-sidebar`, `app-bar`, `fields`, `nav-items`, `signed-in-page`).
+- Components: `src/components/` (`admin-sidebar`, `app-bar`, `fields`, `logo`, `nav-items`, `signed-in-page`).
 - Screens and page data: `src/http/page-data.ts`, `src/app/admin/users/[userId]/page.tsx`.
 - Tests: `tests/e2e/accounts.spec.ts`, `tests/e2e/look-and-feel.spec.ts`, `tests/helpers/look-accounts.ts`, `tests/integration/database/migrations-and-seed.test.ts`.
 - Docs: `docs/Roadmap.md` (C3: 1.3 in Phases 4 to 8; C7 note), `docs/accepted-risks.md` (ADMIN-001, C8).

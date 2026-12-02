@@ -24,13 +24,14 @@ export function LogoGlyph({ className = "h-6 w-6" }: { className?: string }) {
 
 export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
   return (
-    <span className="inline-flex items-center gap-2 font-semibold tracking-tight">
-      <LogoGlyph className={size === "lg" ? "h-9 w-9" : "h-7 w-7"} />
+    <span className="inline-flex min-w-0 items-center gap-2 font-semibold tracking-tight">
+      <LogoGlyph className={size === "lg" ? "h-9 w-9 shrink-0" : "h-7 w-7 shrink-0"} />
       {size === "lg" ? (
         <span className="text-2xl">{PRODUCT_NAME}</span>
       ) : (
         // On a phone the full name crowds out the top bar's buttons, so the short name stands in.
-        <span className="text-lg">
+        // It may also be cut short, so a wide font never pushes the bar past the screen.
+        <span className="truncate text-lg">
           <span className="sm:hidden">{PRODUCT_SHORT_NAME}</span>
           <span className="hidden sm:inline">{PRODUCT_NAME}</span>
         </span>

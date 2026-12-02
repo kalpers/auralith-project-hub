@@ -34,11 +34,11 @@ export function AppBar({ account }: { account: ShellAccount }) {
     <header data-app-bar className="sticky top-0 z-30 border-b border-line bg-canvas">
       <div className="flex h-14 items-center gap-2 px-3 sm:px-4">
         {/* Named by the visible name, short on a phone, so the label matches what is seen (D13). */}
-        <Link href="/" className="mr-1 shrink-0 rounded-md p-1">
+        <Link href="/" className="mr-1 flex min-w-0 rounded-md p-1">
           <Logo />
           <span className="sr-only"> home</span>
         </Link>
-        <nav aria-label="Main" className="flex items-center gap-1">
+        <nav aria-label="Main" className="flex shrink-0 items-center gap-1">
           <Link
             href="/projects"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium hover:bg-hover"
@@ -54,7 +54,7 @@ export function AppBar({ account }: { account: ShellAccount }) {
             <span className="sr-only sm:not-sr-only">SBUs</span>
           </Link>
         </nav>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Menu
             label={`Your account, ${account.name}`}
             buttonClassName="flex min-h-9 min-w-9 items-center justify-center rounded-full p-0.5 hover:bg-hover"
