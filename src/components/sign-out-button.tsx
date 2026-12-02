@@ -1,13 +1,19 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { signOut } from "next-auth/react";
 
-import { Button } from "./fields";
+import { buttonClass } from "./button-kinds";
 
-export function SignOutButton() {
+export function SignOutButton({ className }: { className?: string }) {
   return (
-    <Button type="button" onClick={() => void signOut({ callbackUrl: "/sign-in" })}>
+    <button
+      type="button"
+      onClick={() => void signOut({ callbackUrl: "/sign-in" })}
+      className={className ?? buttonClass("secondary")}
+    >
+      <LogOut aria-hidden size={16} />
       Sign out
-    </Button>
+    </button>
   );
 }

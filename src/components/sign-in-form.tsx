@@ -3,7 +3,8 @@
 import { signIn } from "next-auth/react";
 import { useState, type FormEvent } from "react";
 
-import { Button, Field } from "./fields";
+import { Field } from "./fields";
+import { SubmitButton } from "./submit-button";
 
 /** Asks for a two-step code only once the password is right. */
 export function SignInForm({ returnTo }: { returnTo: string }) {
@@ -40,7 +41,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
   }
 
   return (
-    <form method="post" onSubmit={submit} className="flex flex-col items-start gap-3">
+    <form method="post" onSubmit={submit} className="flex flex-col items-stretch gap-4">
       <Field label="Email" name="email" type="email" autoComplete="username" readOnly={codeNeeded} />
       <Field
         label="Password"
@@ -57,8 +58,10 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           autoFocus
         />
       )}
-      <Button disabled={pending}>Sign in</Button>
-      <p role="alert">{message}</p>
+      <SubmitButton pending={pending}>Sign in</SubmitButton>
+      <p role="alert" className={message ? "rounded-md border-l-4 border-danger bg-danger-soft px-3 py-2 text-sm" : ""}>
+        {message}
+      </p>
     </form>
   );
 }

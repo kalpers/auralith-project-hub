@@ -73,6 +73,10 @@ const operations: Record<string, { level: Level; run: (actor: Actor | null) => P
     level: "own account, also during setup",
     run: (actor) => account.endMyOtherSessions(db(), actor),
   },
+  setMyAppearance: {
+    level: "own account, also during setup",
+    run: (actor) => account.setMyAppearance(db(), actor, "system"),
+  },
   dismissNotice: {
     level: "own account, also during setup",
     run: (actor) => account.dismissNotice(db(), actor, missing),
@@ -154,6 +158,9 @@ const operations: Record<string, { level: Level; run: (actor: Actor | null) => P
   sendTestEmail: { level: "admin", run: (actor) => settings.sendTestEmail(db(), actor, false) },
 };
 
+// Reads that never refuse, because every screen asks: the caller's own choice or a default (Phase 3 D18).
+const ownChoiceOrDefault = ["getMyAppearance"];
+
 // Without an actor: install commands, the public reset request and a helper for settings.
 const notProtected = [
   "requestReset",
@@ -210,7 +217,20 @@ it("covers every exported operation", () => {
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name),
   );
-  expect([...Object.keys(operations), ...notProtected].sort()).toEqual(exported.sort());
+  expect([...Object.keys(operations), ...ownChoiceOrDefault, ...notProtected].sort()).toEqual(
+    exported.sort(),
+  );
+});
+
+describe("getMyAppearance", () => {
+  // Every account behind the actors chooses dark, so "system" means the choice wasn't read.
+  beforeAll(() => db().update(users).set({ appearance: "dark" }));
+  afterAll(() => db().update(users).set({ appearance: "system" }));
+
+  it.each(who)("%s", async (person) => {
+    const signedIn = ["user", "admin", "admin who must set up two-step"].includes(person);
+    expect(await account.getMyAppearance(db(), actors[person])).toBe(signedIn ? "dark" : "system");
+  });
 });
 
 describe.each(who)("%s", (person) => {

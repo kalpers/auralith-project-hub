@@ -92,6 +92,10 @@ export async function getMyAccount(database: Database, actor: Actor | null) {
       .from(accountNotices)
       .where(and(eq(accountNotices.userId, user.id), isNull(accountNotices.dismissedAt)))
       .orderBy(asc(accountNotices.createdAt));
+    const [shown] = await tx
+      .select({ appearance: users.appearance })
+      .from(users)
+      .where(eq(users.id, user.id));
 
     return {
       id: user.id,
@@ -100,6 +104,7 @@ export async function getMyAccount(database: Database, actor: Actor | null) {
       hasTwoStep: user.hasTwoStep,
       mustSetUpTwoStep: user.mustSetUpTwoStep,
       permissions: [...user.permissions],
+      appearance: shown.appearance,
       unusedRecoveryCodes: codes.unused,
       notices,
       sessions: sessions.map((session) => ({
@@ -108,6 +113,47 @@ export async function getMyAccount(database: Database, actor: Actor | null) {
       })),
     };
   });
+}
+
+export const APPEARANCES = ["system", "light", "dark"] as const;
+export type Appearance = (typeof APPEARANCES)[number];
+
+/**
+ * Light or dark mode, or the device's choice (Phase 3, D2). A display choice, so not audited and
+ * without a version bump that would conflict with an admin's change to the account (D17). Allowed
+ * during two-step setup, whose screen has the same top bar (D18).
+ */
+export async function setMyAppearance(
+  database: Database,
+  actor: Actor | null,
+  appearance: Appearance,
+): Promise<void> {
+  if (!APPEARANCES.includes(appearance)) throw new AppError("validation_failed");
+  await withTransaction(database, async (tx) => {
+    const user = await requireUser(tx, actor, { allowWithoutTwoStep: true });
+    await tx.update(users).set({ appearance }).where(eq(users.id, user.id));
+  });
+}
+
+/**
+ * The caller's own appearance, or the device's choice for anyone without an active account and a
+ * live session (D18). Never throws for that, because every screen, signed in or not, asks for it.
+ */
+export async function getMyAppearance(database: Database, actor: Actor | null): Promise<Appearance> {
+  if (!actor) return "system";
+  const [row] = await database
+    .select({ appearance: users.appearance })
+    .from(users)
+    .innerJoin(userSessions, eq(userSessions.userId, users.id))
+    .where(
+      and(
+        eq(users.id, actor.userId),
+        eq(users.status, "active"),
+        eq(userSessions.id, actor.sessionId),
+        liveSession(),
+      ),
+    );
+  return row?.appearance ?? "system";
 }
 
 export async function changeMyName(

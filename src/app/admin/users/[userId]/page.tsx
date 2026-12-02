@@ -1,3 +1,5 @@
+import { ArrowLeft } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -16,11 +18,15 @@ import {
 } from "@/app/admin/actions";
 import { ActionForm } from "@/components/action-form";
 import { DeliveryChoice } from "@/components/delivery-choice";
-import { Field, Page, Section } from "@/components/fields";
+import { Badge, Field, Notice, Section } from "@/components/fields";
+import { Page } from "@/components/signed-in-page";
+import { UserStatus } from "@/components/user-status";
 import { isEmailEnabled } from "@/config/runtime";
 import type { FormAction } from "@/http/action-state";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadUserPage } from "@/http/page-data";
+
+export const metadata: Metadata = { title: "User" };
 
 export default async function UserPage({ params }: { params: Promise<{ userId: string }> }) {
   const { actor, account } = await requirePageAccount();
@@ -37,13 +43,29 @@ export default async function UserPage({ params }: { params: Promise<{ userId: s
   );
 
   return (
-    <Page title={user.name}>
-      <Link href="/admin/users">Users</Link>
-      <p>
-        Status: {user.status}
-        {user.isAdmin ? ", admin" : ""}
-        {user.isLocked ? ", locked" : ""}. Two-step sign-in: {user.hasTwoStep ? "on" : "off"}.
-      </p>
+    <Page
+      title={user.name}
+      sidebar="admin"
+      before={
+        <Link
+          href="/admin/users"
+          className="mb-3 inline-flex min-h-6 items-center gap-1 text-sm text-muted hover:text-fg"
+        >
+          <ArrowLeft aria-hidden size={16} />
+          Users
+        </Link>
+      }
+    >
+      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+        <dt className="text-muted">Status</dt>
+        <dd>
+          <UserStatus user={user} />
+        </dd>
+        <dt className="text-muted">Two-step sign-in</dt>
+        <dd>
+          <Badge kind={user.hasTwoStep ? "success" : "neutral"}>{user.hasTwoStep ? "on" : "off"}</Badge>
+        </dd>
+      </dl>
       {can.has("users.invite") && user.status === "invited" && (
         <Section title="Invitation">
           <ActionForm action={renewInvitationAction} submit="Make a new invitation">
@@ -70,7 +92,9 @@ export default async function UserPage({ params }: { params: Promise<{ userId: s
           </Section>
           {user.status === "active" && (
             <Section title="Sign-in">
-              <p>The user is told when you make a reset link or remove two-step sign-in.</p>
+              <Notice kind="info">
+                The user is told when you make a reset link or remove two-step sign-in.
+              </Notice>
               <ActionForm action={createResetLinkAction} submit="Make a password reset">
                 {id}
                 <DeliveryChoice emailEnabled={isEmailEnabled()} />
@@ -95,7 +119,9 @@ export default async function UserPage({ params }: { params: Promise<{ userId: s
           {user.status === "deactivated" && (
             <>
               {button(reactivateUserAction, "Reactivate")}
-              <p>Anonymizing removes the name and email address. It can&apos;t be undone.</p>
+              <Notice kind="danger">
+                Anonymizing removes the name and email address. It can&apos;t be undone.
+              </Notice>
               {button(anonymizeUserAction, "Anonymize")}
             </>
           )}

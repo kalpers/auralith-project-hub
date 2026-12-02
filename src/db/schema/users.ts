@@ -21,6 +21,10 @@ export const users = pgTable(
     // Locks since the last successful sign-in or reset. Each one lasts longer.
     lockCount: integer("lock_count").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    // Light, dark or the device's choice (Phase 3, D2, D17). A display choice: no version bump.
+    appearance: text("appearance", { enum: ["system", "light", "dark"] })
+      .notNull()
+      .default("system"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -44,6 +48,7 @@ export const users = pgTable(
       "users_password_check",
       sql`${table.status} <> 'active' or ${table.passwordHash} is not null`,
     ),
+    check("users_appearance_check", sql`${table.appearance} in ('system', 'light', 'dark')`),
     check(
       "users_attempts_check",
       sql`${table.failedAttempts} >= 0 and ${table.lockCount} >= 0`,

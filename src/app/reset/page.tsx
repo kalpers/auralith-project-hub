@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
+
 import { requestResetAction } from "@/app/public-actions";
 import { ActionForm } from "@/components/action-form";
 import { Field, Page } from "@/components/fields";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Reset your password" };
 
 export default function ResetPage() {
   return (

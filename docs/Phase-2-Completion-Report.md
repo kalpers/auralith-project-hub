@@ -1,6 +1,6 @@
 # Phase 2 Completion Report
 
-**Status: awaiting owner review, 2026-12-02.**
+**Status: accepted by the owner, 2026-12-02. Committed and pushed (`afc2af6`); CI passed.**
 
 ## Summary
 
@@ -60,7 +60,7 @@ Reviewed, and applied twice over the Phase 1 data in the development database. `
 | No token in outbox, audit or logs | Checked by the account email integration tests |
 | `db:migrate` twice, `db:seed`, `db:generate` | Passed, no changes |
 | `POSTGRES_PASSWORD`, the runtime password and `APP_SECRET` in any file git would add | Not found. `.env` is ignored |
-| CI | Not run: the changes aren't pushed. CI now sets a throwaway `APP_SECRET` |
+| CI | Passed on `afc2af6`, as reported by the owner, 2026-12-02. CI now sets a throwaway `APP_SECRET` |
 
 Tests ran in PowerShell. One unit run in Git Bash failed every file with no tests run, the drive-letter problem `CLAUDE.md` warns about; the same run in PowerShell passed.
 

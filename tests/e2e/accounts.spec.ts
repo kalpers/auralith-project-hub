@@ -44,6 +44,15 @@ async function setPassword(page: Page, link: string, password = PASSWORD) {
   await expect(page.getByText("Your password is set.")).toBeVisible();
 }
 
+/** Home greets the person by name (Phase 3 D9). */
+const welcome = (page: Page, name: string) =>
+  expect(page.getByRole("heading", { level: 1, name: `Welcome, ${name}` })).toBeVisible();
+
+/** Account and admin links, and sign-out, are in the person menu (Phase 3 D7). */
+async function openPersonMenu(page: Page) {
+  await page.getByRole("button", { name: /^Your account, / }).click();
+}
+
 async function newPage(browser: Browser) {
   return (await browser.newContext()).newPage();
 }
@@ -51,7 +60,7 @@ async function newPage(browser: Browser) {
 async function adminPage(browser: Browser) {
   const page = await newPage(browser);
   await signIn(page, ADMIN);
-  await expect(page.getByText("Signed in as Ada Admin.")).toBeVisible();
+  await welcome(page, "Ada Admin");
   return page;
 }
 
@@ -111,14 +120,17 @@ test("the first administrator is set up with a command", async ({ page }) => {
   await signIn(page, ADMIN, "wrong password here");
   await expect(page.getByText("Sign-in failed.")).toBeVisible();
   await signIn(page, ADMIN);
-  await expect(page.getByText("Signed in as Ada Admin.")).toBeVisible();
+  await welcome(page, "Ada Admin");
 });
 
 test("an invited person signs in and out, and can't reach admin pages", async ({ browser }) => {
   const { person } = await inviteAndAccept(browser, "Uma User", "uma@example.com");
   await signIn(person, "uma@example.com");
-  await expect(person.getByText("Signed in as Uma User.")).toBeVisible();
+  await welcome(person, "Uma User");
+  await openPersonMenu(person);
+  await expect(person.getByRole("link", { name: "My account" })).toBeVisible();
   await expect(person.getByRole("link", { name: "Users" })).toHaveCount(0);
+  await expect(person.getByRole("link", { name: "Organization settings" })).toHaveCount(0);
   for (const [path, access] of Object.entries(PAGES)) {
     if (access !== "admin") continue;
     expect((await person.goto(address(path)))!.status(), path).toBe(404);
@@ -132,6 +144,7 @@ test("an invited person signs in and out, and can't reach admin pages", async ({
   );
 
   await person.goto("/");
+  await openPersonMenu(person);
   await person.getByRole("button", { name: "Sign out" }).click();
   await expect(person).toHaveURL("/sign-in");
   // The old cookie no longer works, even if someone kept it.
@@ -172,6 +185,8 @@ test("the public reset page says the same for anyone", async ({ page }) => {
 test("two-step sign-in is set up and used", async ({ browser }) => {
   const { person } = await inviteAndAccept(browser, "Toni Two", "toni@example.com");
   await signIn(person, "toni@example.com");
+  await welcome(person, "Toni Two");
+  await openPersonMenu(person);
   await person.getByRole("link", { name: "My account" }).click();
   const setup = person.getByRole("button", { name: "Start setup" });
   await setup.locator("xpath=ancestor::form").getByLabel("Current password").fill(PASSWORD);
@@ -185,17 +200,19 @@ test("two-step sign-in is set up and used", async ({ browser }) => {
   await signIn(second, "toni@example.com");
   await second.getByLabel(/Code from your authenticator app/).fill(currentCode(secret));
   await second.getByRole("button", { name: "Sign in" }).click();
-  await expect(second.getByText("Signed in as Toni Two.")).toBeVisible();
+  await welcome(second, "Toni Two");
 });
 
 test("deactivation ends a live session", async ({ browser }) => {
   const { admin, person } = await inviteAndAccept(browser, "Dana Done", "dana@example.com");
   await signIn(person, "dana@example.com");
-  await expect(person.getByText("Signed in as Dana Done.")).toBeVisible();
+  await welcome(person, "Dana Done");
   await admin.goto("/admin/users");
   await admin.getByRole("link", { name: "Dana Done" }).click();
   await admin.getByRole("button", { name: "Deactivate" }).click();
-  await expect(admin.getByText("Status: deactivated")).toBeVisible();
+  await expect(
+    admin.getByRole("definition").filter({ hasText: "deactivated" }),
+  ).toBeVisible();
   await person.goto("/account");
   await expect(person).toHaveURL("/sign-in");
   await signIn(person, "dana@example.com");
@@ -205,7 +222,7 @@ test("deactivation ends a live session", async ({ browser }) => {
 test("required two-step sends people to set it up", async ({ browser }) => {
   const { admin, person } = await inviteAndAccept(browser, "Rita Required", "rita@example.com");
   await signIn(person, "rita@example.com");
-  await expect(person.getByText("Signed in as Rita Required.")).toBeVisible();
+  await welcome(person, "Rita Required");
 
   // Refused until the admin has it.
   await admin.goto("/admin/settings");
@@ -237,5 +254,5 @@ test("required two-step sends people to set it up", async ({ browser }) => {
   await person.getByRole("button", { name: "Turn on two-step sign-in" }).click();
   await expect(person.getByLabel("Recovery codes")).toBeVisible();
   await person.getByRole("link", { name: /Continue/ }).click();
-  await expect(person.getByText("Signed in as Rita Required.")).toBeVisible();
+  await welcome(person, "Rita Required");
 });

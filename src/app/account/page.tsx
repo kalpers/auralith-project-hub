@@ -1,7 +1,10 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 
 import { ActionForm } from "@/components/action-form";
-import { Field, Page, Section } from "@/components/fields";
+import { AppearanceChoice } from "@/components/appearance-choice";
+import { DateText } from "@/components/dates";
+import { Badge, Field, List, Section } from "@/components/fields";
+import { Page } from "@/components/signed-in-page";
 import { TwoStepSetup } from "@/components/two-step-setup";
 import { requirePageAccount } from "@/http/current-actor";
 
@@ -14,7 +17,7 @@ import {
   renewRecoveryCodesAction,
 } from "./actions";
 
-const time = (value: Date) => value.toISOString().slice(0, 16).replace("T", " ");
+export const metadata: Metadata = { title: "My account" };
 
 function CurrentPassword() {
   return (
@@ -32,12 +35,17 @@ export default async function AccountPage() {
 
   return (
     <Page title="My account">
-      <Link href="/">Home</Link>
       <Section title="Name">
-        <p>Email: {account.email}</p>
+        <p className="text-sm text-muted">Email: {account.email}</p>
         <ActionForm action={changeNameAction} submit="Save name">
           <Field label="Name" name="name" defaultValue={account.name} maxLength={100} />
         </ActionForm>
+      </Section>
+      <Section title="Appearance">
+        <p className="mb-3 text-sm text-muted">
+          Light or dark, or the same as your device. Kept for you wherever you sign in.
+        </p>
+        <AppearanceChoice current={account.appearance} inline />
       </Section>
       <Section title="Password">
         <ActionForm action={changePasswordAction} submit="Change password">
@@ -53,7 +61,9 @@ export default async function AccountPage() {
       <Section title="Two-step sign-in">
         {account.hasTwoStep ? (
           <>
-            <p>On. {account.unusedRecoveryCodes} recovery codes left.</p>
+            <p>
+              <Badge kind="success">On</Badge> {account.unusedRecoveryCodes} recovery codes left.
+            </p>
             <ActionForm action={renewRecoveryCodesAction} submit="Make new recovery codes">
               <CurrentPassword />
             </ActionForm>
@@ -66,11 +76,22 @@ export default async function AccountPage() {
         )}
       </Section>
       <Section title="Sessions">
-        <ul>
+        <List label="Sessions">
           {account.sessions.map((session) => (
-            <li key={session.id}>
-              Signed in {time(session.createdAt)}, last used {time(session.lastUsedAt)} (UTC)
-              {session.current ? ", this session" : ""}
+            <li
+              key={session.id}
+              className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 text-sm"
+            >
+              <span>
+                Signed in <DateText value={session.createdAt} time />, last used{" "}
+                <DateText value={session.lastUsedAt} time />
+                {session.current && (
+                  <>
+                    {" "}
+                    <Badge kind="accent">This session</Badge>
+                  </>
+                )}
+              </span>
               {!session.current && (
                 <ActionForm action={endSessionAction} submit="End session">
                   <input type="hidden" name="sessionId" value={session.id} />
@@ -78,7 +99,7 @@ export default async function AccountPage() {
               )}
             </li>
           ))}
-        </ul>
+        </List>
         <ActionForm action={endOtherSessionsAction} submit="Sign out everywhere else" />
       </Section>
     </Page>

@@ -1,1 +1,161 @@
 @import "tailwindcss";
+
+/*
+ * Design tokens (Phase 3, D1). Each holds its light and dark value; `color-scheme` on <html> picks
+ * one (D2). Tailwind's own palette is switched off, so screens can use only these. A unit test checks
+ * the contrast of every pair in both modes (D14).
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-canvas: light-dark(#ffffff, #151817);
+  --color-sidebar: light-dark(#f6f5f2, #1b1f1e);
+  --color-raised: light-dark(#ffffff, #212625);
+  --color-hover: light-dark(#ebe9e4, #2a302e);
+  --color-fg: light-dark(#1d2120, #e6e9e7);
+  --color-muted: light-dark(#585e5b, #a3aaa6);
+  --color-line: light-dark(#dedad3, #333a37);
+  --color-control: light-dark(#868279, #737b77);
+  /* Deep copper (D3). */
+  --color-accent: light-dark(#9a4a1f, #e0956a);
+  --color-accent-hover: light-dark(#7a3915, #eeb08a);
+  --color-on-accent: light-dark(#ffffff, #1f0f06);
+  --color-accent-soft: light-dark(#f8ebe2, #3a2519);
+  --color-link: light-dark(#9a4a1f, #e8a37a);
+  --color-focus: light-dark(#9a4a1f, #eeb08a);
+  --color-success: light-dark(#05603a, #6fd69a);
+  --color-success-soft: light-dark(#dcf5e6, #133b26);
+  --color-warning: light-dark(#8a4108, #f3bb6b);
+  --color-warning-soft: light-dark(#fdf0d8, #3d2c0d);
+  --color-danger: light-dark(#b42318, #ff8f84);
+  --color-danger-soft: light-dark(#fde6e3, #45201c);
+  --color-info: light-dark(#1849a9, #8ab8ff);
+  --color-info-soft: light-dark(#e1edfd, #172d4d);
+
+  /* System fonts only; nothing is downloaded (D4). */
+  --font-sans:
+    system-ui, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", "Helvetica Neue",
+    Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono:
+    ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Noto Sans Mono", "Liberation Mono",
+    monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    line-height: 1.5;
+  }
+  a {
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-line);
+  }
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]),
+  select,
+  textarea {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    border-color: var(--color-control);
+    border-radius: 0.375rem;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+    width: 1rem;
+    height: 1rem;
+  }
+  button,
+  summary,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  /* A button with no styles of its own looks like a secondary button, never like plain text. */
+  button:not([class]) {
+    display: inline-flex;
+    min-height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border: 1px solid var(--color-control);
+    border-radius: 0.375rem;
+    background: var(--color-canvas);
+    padding: 0.375rem 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  button:not([class]):hover:not(:disabled) {
+    background: var(--color-hover);
+  }
+  button:not([class]):disabled {
+    opacity: 0.5;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  code,
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Text links inside running text. */
+.text-link,
+.links a {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.text-link:hover,
+.links a:hover {
+  text-decoration-thickness: 2px;
+}

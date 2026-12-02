@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "appearance" text DEFAULT 'system' NOT NULL;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_appearance_check" CHECK ("users"."appearance" in ('system', 'light', 'dark'));

@@ -16,12 +16,22 @@ import {
   endMySession,
   removeMyTwoStep,
   renewRecoveryCodes,
+  setMyAppearance,
   startTwoStep,
+  type Appearance,
 } from "@/modules/auth/account";
 import { nameInput } from "@/modules/organization/user-input";
 
 const password = z.string().min(1).max(1000);
 const wrongPassword = { validation_failed: "Your current password isn't right, or is locked for now." };
+
+export async function setAppearanceAction(_previous: ActionState, form: FormData) {
+  return runAction(async (actor) => {
+    await setMyAppearance(getDatabase(), actor, text(form, "appearance") as Appearance);
+    revalidatePath("/", "layout");
+    return { message: "Appearance saved." };
+  });
+}
 
 export async function changeNameAction(_previous: ActionState, form: FormData) {
   return runAction(async (actor) => {

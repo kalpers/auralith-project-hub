@@ -1,0 +1,17 @@
+/**
+ * Where the administration screens are, each shown only with its permission (Phase 3, D7, D8). Links
+ * only: every screen checks access itself. Kept out of client components.
+ */
+export const ADMIN_PLACES = [
+  { href: "/admin/users", label: "Users", permission: "users.view" },
+  {
+    href: "/admin/settings",
+    label: "Organization settings",
+    permission: "organization.manage-settings",
+  },
+] as const;
+
+export function adminPlacesFor(permissions: readonly string[]) {
+  const may = new Set(permissions);
+  return ADMIN_PLACES.filter((place) => may.has(place.permission));
+}

@@ -4,7 +4,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { getDatabase } from "@/db";
-import { auditEvents, backgroundJobs, organizations, outboxEvents } from "@/db/schema";
+import { auditEvents, backgroundJobs, organizations, outboxEvents, users } from "@/db/schema";
 
 import { ownerDb } from "../../helpers/owner-database";
 import { getTestOrganizationId } from "../../helpers/organization";
@@ -48,6 +48,18 @@ it("refuses a second organization", async () => {
   expect(
     await failure(getDatabase().insert(organizations).values({ name: "Second", singleton: false })),
   ).toEqual({ code: "23514", constraint: "organizations_singleton_check" });
+});
+
+it("refuses an appearance other than system, light or dark", async () => {
+  const insert = getDatabase()
+    .insert(users)
+    .values({
+      organizationId,
+      email: `${randomUUID()}@example.com`,
+      name: "Person",
+      appearance: sql`'sepia'` as unknown as "system",
+    });
+  expect(await failure(insert)).toEqual({ code: "23514", constraint: "users_appearance_check" });
 });
 
 it.each([

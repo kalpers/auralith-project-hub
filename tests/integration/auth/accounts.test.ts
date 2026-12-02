@@ -9,10 +9,13 @@ import {
   changeMyPassword,
   confirmTwoStep,
   getMyAccount,
+  getMyAppearance,
   removeMyTwoStep,
   renewRecoveryCodes,
   requestReset,
+  setMyAppearance,
   startTwoStep,
+  type Appearance,
 } from "@/modules/auth/account";
 import { completeLink, type LinkPurpose } from "@/modules/auth/account-links";
 import { resolveSession } from "@/modules/auth/sessions";
@@ -232,6 +235,42 @@ describe("my account", () => {
     expect(renewed).not.toContain(codes[0]);
     await removeMyTwoStep(getDatabase(), actor, PASSWORD);
     expect((await getMyAccount(getDatabase(), actor)).hasTwoStep).toBe(false);
+  });
+});
+
+describe("appearance", () => {
+  it("is saved for oneself only, follows to other sessions, and isn't audited or versioned", async () => {
+    const user = await createUser();
+    const other = await createUser();
+    const actor = await actorFor(user);
+    expect(await getMyAppearance(getDatabase(), actor)).toBe("system");
+    const before = await loadUser(user.id);
+
+    await setMyAppearance(getDatabase(), actor, "dark");
+    expect(await getMyAppearance(getDatabase(), actor)).toBe("dark");
+    expect(await getMyAppearance(getDatabase(), await actorFor(user))).toBe("dark");
+    expect((await getMyAccount(getDatabase(), actor)).appearance).toBe("dark");
+    expect(await getMyAppearance(getDatabase(), await actorFor(other))).toBe("system");
+    expect((await loadUser(user.id)).version).toBe(before.version);
+    expect(await auditOf(user.id)).toEqual([]);
+
+    // An admin's edit made with the version read earlier still goes through.
+    await updateUser(getDatabase(), admin, {
+      userId: user.id,
+      expectedVersion: before.version,
+      name: "Renamed Person",
+      email: user.email,
+      emailEnabled: false,
+    });
+    expect(await getMyAppearance(getDatabase(), actor)).toBe("dark");
+  });
+
+  it("refuses values other than the three choices", async () => {
+    const actor = await actorFor(await createUser());
+    await expect(
+      setMyAppearance(getDatabase(), actor, "sepia" as Appearance),
+    ).rejects.toMatchObject({ code: "validation_failed" });
+    expect(await getMyAppearance(getDatabase(), actor)).toBe("system");
   });
 });
 
