@@ -1,6 +1,6 @@
 # Phase 8 Completion Report
 
-**Status: built and tested, awaiting owner review. Not committed.**
+**Status: accepted by the owner, 2026-12-03. Committed as `7b2bd8d`; CI passed.**
 
 ## Summary
 
@@ -89,7 +89,7 @@ Reviewed and applied to the development database with `npm run db:migrate`. `pha
 | Atlassian names, icons, colors or copy | None in `src/`. The sidebar icon is Lucide's `ListOrdered` |
 | Rules in `CLAUDE.md` | No `process.env`, Drizzle or `@/db` imports in `src/app` or `src/components` |
 | Secrets | None in the changed and new files |
-| CI | Not run yet: nothing is committed |
+| CI | Passed on `7b2bd8d` |
 
 ## Tests executed
 
