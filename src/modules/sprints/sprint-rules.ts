@@ -120,14 +120,27 @@ export function sprintTimeLeft(endDate: string | null, today: string): string | 
   return days === -1 ? "Ended yesterday" : `Ended ${-days} days ago`;
 }
 
-export type BacklogView = { filters: QuickFilter[]; text: string; rows: number };
+export type BacklogView = {
+  filters: QuickFilter[];
+  text: string;
+  rows: number;
+  /** Only an epic's items, by the epic's number, or only items without one (Phase 9 D19). */
+  epic?: number | "none";
+};
 
 /** What a backlog looks like in its address (D12): unknown values fall back to the defaults. */
 export function parseBacklogView(query: {
   filter?: string | string[];
   q?: string | string[];
   rows?: string | string[];
+  epic?: string | string[];
 }): BacklogView {
+  const epic =
+    query.epic === "none"
+      ? ("none" as const)
+      : typeof query.epic === "string" && /^[1-9]\d{0,8}$/.test(query.epic)
+        ? Number(query.epic)
+        : undefined;
   const raw = Array.isArray(query.filter) ? query.filter : query.filter ? query.filter.split(",") : [];
   const filters = QUICK_FILTERS.filter((filter) => raw.includes(filter));
   const text = (typeof query.q === "string" ? query.q : "").trim().slice(0, 100);
@@ -136,7 +149,7 @@ export function parseBacklogView(query: {
     MAX_BACKLOG_ROWS,
     Math.max(BACKLOG_ROWS, Math.ceil(asked / BACKLOG_ROWS) * BACKLOG_ROWS),
   );
-  return { filters, text, rows };
+  return epic === undefined ? { filters, text, rows } : { filters, text, rows, epic };
 }
 
 /**

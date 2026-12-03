@@ -18,7 +18,7 @@ Risks accepted in Auralith Knowledge Hub don't carry over. Where ported code bri
 | | |
 |---|---|
 | Scope | Phase 5, C8. Item numbers are sequential and never reused (2.2), so someone who can see `WEB-7` and `WEB-9` can infer that `WEB-8` exists, even when it is restricted or in a project they can't browse. Nothing else about it can be learned. |
-| Decision | Accepted by the owner, 2026-12-02 (Phase 5 plan, C8). |
+| Decision | Accepted by the owner, 2026-12-02 (Phase 5 plan, C8). Reviewed for Phase 9 (C3), 2026-12-03, and kept unchanged by the owner: links, the epic field and picker, epic children, the timeline, epic lanes, the epics panel and history show another item's key only when the reader can view it, and leave out a hidden item entirely. |
 | Controls | Every response for a hidden item is identical to a missing one: the item screen, its live stream, every command, and Request access, which always gives the same answer and is limited to 20 open requests per person (D4, D25). Lists, counts, label suggestions and live events include only items the reader can view. The permission matrix compares hidden and missing responses exactly. |
 | Review triggers | Search, filters or exports (Phase 14), moving items between projects and key redirects (Phase 18), or any new place an item key or number is shown. |
 

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getEnv } from "@/config/env";
 import { getDatabase } from "@/db";
-import { projects, userSessions } from "@/db/schema";
+import { linkTypes, projects, userSessions } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import type { Actor } from "@/modules/permissions/authorize";
@@ -15,6 +15,8 @@ import { LiveHub, openLiveTopic, type LiveStream } from "@/modules/live-updates/
 import type { LiveMessage } from "@/modules/live-updates/live-rules";
 import { removeSbuMember } from "@/modules/sbus/sbus";
 import { createSprint } from "@/modules/sprints/sprints";
+import { setItemEpic } from "@/modules/work-items/hierarchy";
+import { addItemLink } from "@/modules/work-items/links";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
 import { updateItemField } from "@/modules/work-items/work-items";
 import { getBoard, getBoardSettings, saveBoardSettings } from "@/modules/boards/boards";
@@ -24,7 +26,7 @@ import { transitionItem } from "@/workflows/transition-item";
 
 import { actorFor, createUser } from "../../helpers/accounts";
 import { createTestItem } from "../../helpers/items";
-import { createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
+import { builtInTypeId, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
 import { planInto, startTestSprint } from "../../helpers/sprints";
 
 const db = () => getDatabase();
@@ -388,6 +390,95 @@ describe("sprints (Phase 8 D18)", () => {
     await eventually(() => bobBacklog.messages.length > 0, "the refresh");
     await settle();
     expect(bobBacklog.messages).toEqual([{ type: "project.refresh" }]);
+  });
+});
+
+describe("hierarchy and links (Phase 9 D21)", () => {
+  /** A member of the project with a session of their own, so earlier tests' streams don't count. */
+  async function reader() {
+    const fresh = await person();
+    await grantRole(projectId, { type: "user", id: fresh.user.id }, "member");
+    return fresh;
+  }
+
+  it("tells an epic's screens of children joining and leaving, and nothing of hidden ones", async () => {
+    const epicType = await builtInTypeId("epic");
+    const storyType = await builtInTypeId("story");
+    const first = await createTestItem(alice.actor, projectId, { itemTypeId: epicType });
+    const second = await createTestItem(alice.actor, projectId, { itemTypeId: epicType });
+    const item = await createTestItem(alice.actor, projectId, { itemTypeId: storyType });
+    const hidden = await createTestItem(alice.actor, projectId, {
+      itemTypeId: storyType,
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await settle();
+    const carol = await reader();
+    const carolFirst = listen(carol.actor, { kind: "item", projectId, itemId: first.itemId });
+    const carolSecond = listen(carol.actor, { kind: "item", projectId, itemId: second.itemId });
+
+    await setItemEpic(db(), alice.actor, { itemId: item.itemId, shownEpicId: null, epicId: first.itemId });
+    await eventually(() => carolFirst.messages.length > 0, "joining");
+    expect(carolFirst.messages).toEqual([{ type: "item.changed", itemId: item.itemId }]);
+
+    carolFirst.messages.length = 0;
+    await setItemEpic(db(), alice.actor, { itemId: item.itemId, shownEpicId: first.itemId, epicId: second.itemId });
+    await eventually(() => carolFirst.messages.length > 0 && carolSecond.messages.length > 0, "moving");
+    expect(carolFirst.messages).toEqual([{ type: "item.changed", itemId: item.itemId }]);
+    expect(carolSecond.messages).toEqual([{ type: "item.changed", itemId: item.itemId }]);
+
+    carolFirst.messages.length = 0;
+    carolSecond.messages.length = 0;
+    await setItemEpic(db(), alice.actor, { itemId: hidden.itemId, shownEpicId: null, epicId: first.itemId });
+    await settle();
+    expect(carolFirst.messages).toEqual([]);
+    expect(carolFirst.closed).toBe(false);
+  });
+
+  it("tells readers of both ends of a link, and nothing of an end they can't view", async () => {
+    const item = await createTestItem(alice.actor, projectId);
+    const hidden = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await settle();
+    const carol = await reader();
+    const carolList = listen(carol.actor, { kind: "project", projectId });
+    const aliceList = listen((await actorFor(alice.user)), { kind: "project", projectId });
+    const [blocks] = await db().select({ id: linkTypes.id }).from(linkTypes).where(and(eq(linkTypes.builtIn, "blocks"), eq(linkTypes.organizationId, alice.user.organizationId)));
+    await addItemLink(db(), alice.actor, {
+      itemId: item.itemId,
+      linkTypeId: blocks.id,
+      otherItemId: hidden.itemId,
+      outward: true,
+    });
+    await eventually(() => aliceList.messages.length >= 2 && carolList.messages.length > 0, "the link");
+    await settle();
+    expect(aliceList.messages).toEqual(
+      expect.arrayContaining([
+        { type: "item.changed", itemId: item.itemId },
+        { type: "item.changed", itemId: hidden.itemId },
+      ]),
+    );
+    expect(carolList.messages).toEqual([{ type: "item.changed", itemId: item.itemId }]);
+  });
+
+  it("tells the screen of a linked item when the other end is restricted, by its own ID", async () => {
+    const item = await createTestItem(alice.actor, projectId);
+    const linked = await createTestItem(alice.actor, projectId);
+    const [relates] = await db()
+      .select({ id: linkTypes.id })
+      .from(linkTypes)
+      .where(and(eq(linkTypes.builtIn, "relates"), eq(linkTypes.organizationId, alice.user.organizationId)));
+    await addItemLink(db(), alice.actor, { itemId: item.itemId, linkTypeId: relates.id, otherItemId: linked.itemId, outward: true });
+    await settle();
+    const carol = await reader();
+    const screen = listen(carol.actor, { kind: "item", projectId, itemId: item.itemId });
+    await setItemRestriction(db(), alice.actor, {
+      itemId: linked.itemId,
+      members: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await eventually(() => screen.messages.length > 0, "the linked item's notice");
+    await settle();
+    expect(screen.messages).toEqual([{ type: "item.changed", itemId: item.itemId }]);
   });
 });
 

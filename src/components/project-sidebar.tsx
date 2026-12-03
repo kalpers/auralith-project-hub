@@ -1,17 +1,18 @@
 "use client";
 
-import { Columns3, GitBranch, LayoutDashboard, ListOrdered, ListTodo, Settings } from "lucide-react";
+import { CalendarRange, Columns3, GitBranch, LayoutDashboard, ListOrdered, ListTodo, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-/** A project's screens, with the current one marked (Phase 4 to Phase 8). */
+/** A project's screens, with the current one marked (Phase 4 to Phase 9). */
 export function ProjectSidebar({
   projectKey,
   header,
   mayAdminister,
   hasBoard,
   hasBacklog,
+  hasTimeline,
 }: {
   projectKey: string;
   header: ReactNode;
@@ -19,6 +20,8 @@ export function ProjectSidebar({
   hasBoard: boolean;
   /** Scrum projects, and Kanban projects using a backlog (Phase 8 D19). */
   hasBacklog: boolean;
+  /** Projects using an epic type (Phase 9 D13). */
+  hasTimeline: boolean;
 }) {
   const pathname = usePathname();
   const base = `/projects/${projectKey}`;
@@ -41,6 +44,16 @@ export function ProjectSidebar({
             label: "Board",
             Icon: Columns3,
             current: pathname.startsWith(`${base}/board`),
+          },
+        ]
+      : []),
+    ...(hasTimeline
+      ? [
+          {
+            href: `${base}/timeline`,
+            label: "Timeline",
+            Icon: CalendarRange,
+            current: pathname.startsWith(`${base}/timeline`),
           },
         ]
       : []),

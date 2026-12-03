@@ -5,6 +5,7 @@ import type { Database } from "@/db";
 import {
   itemAccessRequests,
   itemTypes,
+  linkTypes,
   priorities,
   projectItemTypes,
   projects,
@@ -54,6 +55,8 @@ import {
 } from "./content";
 import { writeHistory, type HistoryEntry } from "./history";
 import {
+  CHILD_PAGE,
+  datesInOrder,
   formatItemKey,
   mayChangeType,
   mayHaveParent,
@@ -67,6 +70,13 @@ import {
   type ItemLevel,
   type ListSort,
 } from "./item-rules";
+import {
+  epicChildren,
+  listEpicChoices,
+  progressOf,
+  progressOfEpics,
+  visibleItems,
+} from "./hierarchy";
 import { typeOrder } from "./item-types";
 import {
   checkRestrictionMembers,
@@ -186,39 +196,51 @@ async function priorityList(tx: Transaction, organizationId: string) {
     .orderBy(asc(priorities.rank));
 }
 
-/** What the create form offers: types, priorities, and the parent for a subtask (D8). */
+/**
+ * What the create form offers: types, priorities and epics (Phase 9 D6). With a standard parent it
+ * makes a subtask of it (D8); with an epic, a child of the epic.
+ */
 export async function getCreateItemOptions(
   database: Database,
   actor: Actor | null,
   input: { projectKey: string; parent?: ItemRef },
 ) {
   return withTransaction(database, async (tx) => {
-    const { project, permissions } = await requireProjectPermission(
+    const { user, project, permissions } = await requireProjectPermission(
       tx,
       actor,
       { key: input.projectKey },
       "items.create",
     );
-    let parent: { id: string; key: string; summary: string } | null = null;
+    let parent: { id: string; key: string; summary: string; level: "epic" | "standard" } | null = null;
     if (input.parent) {
-      const found = await requireItemPermission(tx, actor, input.parent, "items.create");
-      if (found.project.id !== project.id || found.level !== "standard") {
+      const found = await requireItemPermission(tx, actor, input.parent, "project.browse");
+      if (found.project.id !== project.id || found.level === "subtask") {
         throw new AppError("not_found");
       }
       parent = {
         id: found.item.id,
         key: formatItemKey(project.key, found.item.number),
         summary: found.item.summary,
+        level: found.level,
       };
     }
+    const subtask = parent?.level === "standard";
     return {
       project: { id: project.id, key: project.key, estimateUnit: project.estimateUnit },
       parent,
-      types: await enabledTypes(tx, project.id, parent ? "subtask" : "standard"),
+      // With no parent, epics can be made too (6.1).
+      types: subtask
+        ? await enabledTypes(tx, project.id, "subtask")
+        : (await enabledTypes(tx, project.id)).filter(
+            (type) => type.level === "standard" || (type.level === "epic" && !parent),
+          ),
       priorities: await priorityList(tx, project.organizationId),
+      /** Epics a new standard item can join (D6). */
+      epics: subtask ? [] : await listEpicChoices(tx, user.id, project.id),
       mayAssign: permissions.has("items.assign"),
       // Subtasks follow their parent's restriction (D21).
-      mayRestrict: permissions.has("items.edit") && !parent,
+      mayRestrict: permissions.has("items.edit") && !subtask,
     };
   });
 }
@@ -232,6 +254,9 @@ export type CreateItemInput = {
   assigneeUserId: string | null;
   labels: string[];
   dueDate: string | null;
+  /** Phase 9 C1. Left out, none. */
+  startDate?: string | null;
+  /** A subtask's standard item, or a standard item's epic (Phase 9 D1). */
   parentId: string | null;
   restriction: RestrictionMembers | null;
   /** In the project's unit (Phase 8 D14). */
@@ -287,8 +312,6 @@ export async function createItem(
     const user = await requireUser(tx, actor);
     const { requestKey, ...request } = input;
     const sprintId = input.sprintId ?? null;
-    // Subtasks follow their parent's sprint (Phase 8 D2).
-    if (sprintId && input.parentId) throw new AppError("validation_failed");
     // Before any row lock, as every user of the project's ranks takes it (Phase 7 D16).
     await lockRanks(tx, input.projectId, "shared");
 
@@ -311,8 +334,10 @@ export async function createItem(
         if (input.assigneeUserId && !may.has("items.assign")) throw new AppError("forbidden");
         if (input.restriction && !may.has("items.edit")) throw new AppError("forbidden");
         if (sprintId && !may.has("items.edit")) throw new AppError("forbidden");
+        // A subtask's item or a new item's epic: one the person can view (Phase 9 D3). With "create
+        // items" on the project, that is "create items" on a subtask's parent, as before.
         if (input.parentId) {
-          parent = await requireItemPermission(tx, actor, { id: input.parentId }, "items.create", {
+          parent = await requireItemPermission(tx, actor, { id: input.parentId }, "project.browse", {
             lock: true,
           });
         }
@@ -322,9 +347,18 @@ export async function createItem(
         const summary = normalizeSummary(input.summary);
         const labels = normalizeLabels(input.labels);
         const dueDate = input.dueDate === null ? null : normalizeDueDate(input.dueDate);
+        const startInput = input.startDate ?? null;
+        const startDate = startInput === null ? null : normalizeDueDate(startInput);
         const description = parseDescription(input.description);
         const estimate = normalizeEstimate(input.estimate ?? null);
-        if (!summary || !labels || (input.dueDate !== null && !dueDate) || estimate === undefined) {
+        if (
+          !summary ||
+          !labels ||
+          (input.dueDate !== null && !dueDate) ||
+          (startInput !== null && !startDate) ||
+          !datesInOrder(startDate, dueDate) ||
+          estimate === undefined
+        ) {
           throw new AppError("validation_failed");
         }
         const { project } = authorized!;
@@ -342,10 +376,10 @@ export async function createItem(
         if (!type || !mayHaveParent(type.level, parentInfo, project.id)) {
           throw new AppError("validation_failed");
         }
-        if (sprintId && (type.level !== "standard" || type.builtIn === "epic")) {
-          throw new AppError("validation_failed");
-        }
-        if (input.restriction && parent) throw new AppError("validation_failed");
+        // Only standard items go into sprints; subtasks follow their parent (Phase 8 D2).
+        if (sprintId && type.level !== "standard") throw new AppError("validation_failed");
+        // Subtasks follow their parent's restriction; an epic's children don't (Phase 9 C4).
+        if (input.restriction && type.level === "subtask") throw new AppError("validation_failed");
         const [priority] = await tx
           .select({ id: priorities.id })
           .from(priorities)
@@ -375,6 +409,7 @@ export async function createItem(
           priorityId: priority.id,
           reporterUserId: user.id,
           parentId: parent?.item.id ?? null,
+          startDate,
           dueDate,
           estimate,
           sprintId,
@@ -409,6 +444,10 @@ export async function createItem(
           ...(input.restriction ? [{ field: "restriction" as const, from: false, to: true }] : []),
           ...(sprintId ? [{ field: "sprint" as const, from: null, to: sprintId }] : []),
           ...(estimate !== null ? [{ field: "estimate" as const, from: null, to: estimate }] : []),
+          // An epic from the start, so its history says when the item joined (Phase 9 D12).
+          ...(parent && type.level === "standard"
+            ? [{ field: "parent" as const, from: null, to: parent.item.id }]
+            : []),
         ]);
         await announceItemChange(tx, {
           projectId: project.id,
@@ -437,8 +476,16 @@ async function namesOf(tx: Transaction, organizationId: string, ids: string[]) {
   return Object.fromEntries(rows.map((row) => [row.id, row.name])) as Record<string, string>;
 }
 
-/** An item, for anyone who can view it (D4). Missing, hidden and restricted are all not found. */
-export async function getItem(database: Database, actor: Actor | null, ref: ItemRef) {
+/**
+ * An item, for anyone who can view it (D4). Missing, hidden and restricted are all not found. An
+ * epic comes with its first `children` visible children and its progress (Phase 9 D5, D6).
+ */
+export async function getItem(
+  database: Database,
+  actor: Actor | null,
+  ref: ItemRef,
+  options: { children?: number } = {},
+) {
   return withTransaction(database, async (tx) => {
     const { user, item, project, level, permissions } = await requireItemPermission(
       tx,
@@ -481,8 +528,9 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
           .from(workItems)
           .where(and(eq(workItems.id, item.parentId), visible))
       : [];
+    // A standard item's subtasks; an epic can still hold ones made before Phase 9 (D2).
     const subtasks =
-      level === "standard"
+      level !== "subtask"
         ? await tx
             .select({
               id: workItems.id,
@@ -498,9 +546,31 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
             .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
             .innerJoin(workflowStatuses, eq(workflowStatuses.id, workItems.statusId))
             .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
-            .where(and(eq(workItems.parentId, item.id), visible))
+            .where(and(eq(workItems.parentId, item.id), eq(itemTypes.level, "subtask"), visible))
             .orderBy(asc(workItems.number))
         : [];
+    // The epic: a standard item's parent, or a subtask's parent's, when the reader can view it (C3).
+    const epicId =
+      level === "standard"
+        ? item.parentId
+        : level === "subtask"
+          ? ((
+              await tx
+                .select({ parentId: workItems.parentId })
+                .from(workItems)
+                .where(eq(workItems.id, item.parentId!))
+            )[0]?.parentId ?? null)
+          : null;
+    const epicShown = epicId ? (await visibleItems(tx, user.id, [epicId])).get(epicId) : undefined;
+    const childLimit = Math.min(Math.max(options.children ?? CHILD_PAGE, CHILD_PAGE), 1000);
+    const children = level === "epic" ? await epicChildren(tx, user.id, project.id, item.id, childLimit) : null;
+    const childNames = children
+      ? await namesOf(
+          tx,
+          item.organizationId,
+          children.rows.flatMap((child) => (child.assigneeUserId ? [child.assigneeUserId] : [])),
+        )
+      : {};
     const ownerId = level === "subtask" ? item.parentId! : item.id;
     const [restriction] = await tx
       .select({ setByUserId: workItemRestrictions.setByUserId })
@@ -515,7 +585,7 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       .from(workItems)
       .innerJoin(sprints, eq(sprints.id, workItems.sprintId))
       .where(eq(workItems.id, sprintOwnerId));
-    const plansSprint = project.template === "scrum" && level === "standard" && row.builtIn !== "epic";
+    const plansSprint = project.template === "scrum" && level === "standard";
     // C6: the person who set the restriction answers requests for it, if they can still edit.
     const answersRequests = mayEdit && restriction?.setByUserId === user.id && level === "standard";
     return {
@@ -540,6 +610,7 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
         : null,
       reporter: { id: item.reporterUserId, name: row.reporterName },
       labels,
+      startDate: item.startDate,
       dueDate: item.dueDate,
       estimate: item.estimate,
       estimateUnit: project.estimateUnit,
@@ -563,6 +634,21 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
         ...subtask,
         key: formatItemKey(project.key, subtask.number),
       })),
+      epic: epicId && epicShown ? { id: epicId, ...epicShown } : null,
+      /** Epics a standard item can join, for people who can edit it (D3). */
+      epics: level === "standard" && mayEdit ? await listEpicChoices(tx, user.id, project.id) : [],
+      children: children
+        ? {
+            total: children.total,
+            limit: childLimit,
+            progress: progressOf(await progressOfEpics(tx, user.id, project.id, [item.id]), item.id),
+            rows: children.rows.map(({ assigneeUserId, ...child }) => ({
+              ...child,
+              key: formatItemKey(project.key, child.number),
+              assigneeName: assigneeUserId ? (childNames[assigneeUserId] ?? "") : null,
+            })),
+          }
+        : null,
       restricted: Boolean(restriction),
       permissions: permissionList(permissions),
       types: mayEdit ? await enabledTypes(tx, project.id, level) : [],
@@ -644,10 +730,13 @@ async function openRequests(tx: Transaction, itemId: string) {
 
 type HistoryValue = string | string[] | boolean | RichText | null;
 
+/** What a `link` history row holds, from its item's side (Phase 9 D12). IDs only. */
+export type LinkHistoryValue = { linkTypeId: string; itemId: string; outward: boolean };
+
 /** An item's history, newest first, for anyone who can view it (9.3, D20). */
 export async function listItemHistory(database: Database, actor: Actor | null, itemId: string) {
   return withTransaction(database, async (tx) => {
-    const { item } = await requireItemPermission(tx, actor, { id: itemId }, "project.browse");
+    const { user, item } = await requireItemPermission(tx, actor, { id: itemId }, "project.browse");
     const rows = await tx
       .select({
         id: workItemHistory.id,
@@ -727,8 +816,47 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
           ).map((sprint) => [sprint.id, sprint.name]),
         )
       : {};
+    // Epics and links name other items, shown by key only when the reader can view them. A row
+    // naming one they can't is left out, never shown as hidden (Phase 9 C3, D12).
+    const linkValues = rows
+      .filter((row) => row.field === "link")
+      .flatMap((row) => [row.from, row.to])
+      .filter((value): value is LinkHistoryValue => typeof value === "object" && value !== null);
+    const shownItems = await visibleItems(tx, user.id, [
+      ...idsOf("parent"),
+      ...linkValues.map((value) => value.itemId),
+    ]);
+    const linkTypeIds = [...new Set(linkValues.map((value) => value.linkTypeId))];
+    const phrases = new Map(
+      linkTypeIds.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: linkTypes.id, outward: linkTypes.outward, inward: linkTypes.inward })
+              .from(linkTypes)
+              .where(inArray(linkTypes.id, linkTypeIds))
+          ).map((type) => [type.id, type]),
+    );
+    const hidesItem = (row: (typeof rows)[number]) => {
+      if (row.field === "parent") {
+        return [row.from, row.to].some((value) => typeof value === "string" && !shownItems.has(value));
+      }
+      if (row.field === "link") {
+        return [row.from, row.to].some(
+          (value) => value !== null && !shownItems.has((value as LinkHistoryValue).itemId),
+        );
+      }
+      return false;
+    };
     const show = (field: string, value: unknown): HistoryValue => {
       if (value === null || value === undefined) return null;
+      if (field === "parent") return shownItems.get(value as string)?.key ?? "";
+      if (field === "link") {
+        const link = value as LinkHistoryValue;
+        const type = phrases.get(link.linkTypeId);
+        const phrase = type ? (link.outward ? type.outward : type.inward) : "";
+        return `${phrase} ${shownItems.get(link.itemId)?.key ?? ""}`.trim();
+      }
       if (field === "sprint") return sprintNames[value as string] ?? "";
       if (field === "estimate") return String(value);
       if (field === "status" || field === "status-moved") return statusNames[value as string] ?? "";
@@ -738,11 +866,13 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
       if (field === "priority") return priorityNames[value as string] ?? "";
       return value as HistoryValue;
     };
-    return rows.map((row) => ({
-      ...row,
-      from: show(row.field, row.from),
-      to: show(row.field, row.to),
-    }));
+    return rows
+      .filter((row) => !hidesItem(row))
+      .map((row) => ({
+        ...row,
+        from: show(row.field, row.from),
+        to: show(row.field, row.to),
+      }));
   });
 }
 
@@ -753,6 +883,7 @@ const FIELD_PERMISSION: Record<EditableField, ProjectPermission> = {
   priority: "items.edit",
   assignee: "items.assign",
   labels: "items.edit",
+  startDate: "items.edit",
   dueDate: "items.edit",
   estimate: "items.edit",
 };
@@ -769,6 +900,8 @@ async function currentValue(tx: Transaction, item: ItemRow, field: EditableField
       return item.priorityId;
     case "assignee":
       return item.assigneeUserId;
+    case "startDate":
+      return item.startDate;
     case "dueDate":
       return item.dueDate;
     case "estimate":
@@ -811,7 +944,6 @@ export async function updateItemField(
 
     const invalid = () => new AppError("validation_failed");
     const value = input.value;
-    const extra: HistoryEntry[] = [];
     const changes: Partial<typeof workItems.$inferInsert> = {};
     let next: unknown;
     switch (input.field) {
@@ -829,21 +961,10 @@ export async function updateItemField(
       }
       case "type": {
         const [type] = (await enabledTypes(tx, project.id)).filter((t) => t.id === value);
+        // Within a level only, so a story never becomes an epic (Phase 9 C2).
         if (!type || !mayChangeType(level, type.level)) throw invalid();
         next = type.id;
         changes.itemTypeId = type.id;
-        // Epics aren't planned into sprints (Phase 8 D2): becoming one leaves a running or planned
-        // sprint. A completed sprint stays as the record.
-        if (type.builtIn === "epic" && item.sprintId) {
-          const [sprint] = await tx
-            .select({ state: sprints.state })
-            .from(sprints)
-            .where(eq(sprints.id, item.sprintId));
-          if (sprint && sprint.state !== "completed") {
-            changes.sprintId = null;
-            extra.push({ field: "sprint", from: item.sprintId, to: null });
-          }
-        }
         break;
       }
       case "priority": {
@@ -862,11 +983,18 @@ export async function updateItemField(
         changes.assigneeUserId = value;
         break;
       }
+      case "startDate":
       case "dueDate": {
         if (value !== null && typeof value !== "string") throw invalid();
         next = value === null ? null : normalizeDueDate(value);
         if (value !== null && !next) throw invalid();
-        changes.dueDate = next as string | null;
+        // The start stays on or before the due date (Phase 9 C1, D20).
+        const day = next as string | null;
+        const inOrder =
+          input.field === "startDate" ? datesInOrder(day, item.dueDate) : datesInOrder(item.startDate, day);
+        if (!inOrder) throw invalid();
+        if (input.field === "startDate") changes.startDate = day;
+        else changes.dueDate = day;
         break;
       }
       case "labels": {
@@ -894,7 +1022,7 @@ export async function updateItemField(
       .set({ ...changes, version: sql`${workItems.version} + 1`, updatedAt: sql`now()` })
       .where(eq(workItems.id, item.id));
     const entry: HistoryEntry = { field: input.field, from: current, to: next };
-    await writeHistory(tx, item, user.id, [entry, ...extra]);
+    await writeHistory(tx, item, user.id, [entry]);
     await announceItemChange(tx, {
       projectId: project.id,
       itemId: item.id,

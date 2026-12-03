@@ -4,6 +4,8 @@ import type { Database } from "@/db";
 import {
   boards,
   groups,
+  itemTypes,
+  projectItemTypes,
   projectRoleGrants,
   projectRolePermissions,
   projects,
@@ -550,6 +552,28 @@ export async function setRolePermissions(
  * Whether a project has a backlog to link to (5.1, 5.6, Phase 8 D19): every Scrum project, and a
  * Kanban project whose board uses one. False for anyone who can't browse it, as for a missing one.
  */
+/**
+ * Whether a project's sidebar links to a timeline (Phase 9 D13): it uses an epic-level type. False,
+ * not a refusal, when it can't be browsed, as for the backlog.
+ */
+export async function projectHasTimeline(database: Database, actor: Actor | null, key: string): Promise<boolean> {
+  return withTransaction(database, async (tx) => {
+    try {
+      const { project } = await requireProjectPermission(tx, actor, { key }, "project.browse");
+      const [epicType] = await tx
+        .select({ id: itemTypes.id })
+        .from(projectItemTypes)
+        .innerJoin(itemTypes, eq(itemTypes.id, projectItemTypes.itemTypeId))
+        .where(and(eq(projectItemTypes.projectId, project.id), eq(itemTypes.level, "epic")))
+        .limit(1);
+      return Boolean(epicType);
+    } catch (error) {
+      if (error instanceof AppError) return false;
+      throw error;
+    }
+  });
+}
+
 export async function projectHasBacklog(database: Database, actor: Actor | null, key: string): Promise<boolean> {
   return withTransaction(database, async (tx) => {
     try {

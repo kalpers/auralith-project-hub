@@ -338,8 +338,9 @@ beforeAll(async () => {
 afterAll(() => setRequireTwoStep(false));
 
 // Helpers for other commands inside a transaction, never called with a request's actor, and
-// `projectHasBacklog`, which answers false instead of refusing and is checked on its own below.
-const notProtected = ["removeSbuAdminRoles", "projectHasBacklog"];
+// `projectHasBacklog` and `projectHasTimeline`, which answer false instead of refusing and are
+// checked on their own below.
+const notProtected = ["removeSbuAdminRoles", "projectHasBacklog", "projectHasTimeline"];
 
 it("covers every exported operation", () => {
   const exported = [sbusModule, groupsModule, projectsModule, peopleModule].flatMap((module) =>
@@ -358,6 +359,15 @@ describe("the sidebar's backlog link (Phase 8 D19)", () => {
       BROWSERS.includes(person) && expected(person, browse) === "allowed",
     );
     expect(await projectsModule.projectHasBacklog(db(), actors[person], "NOSUCHKEY")).toBe(false);
+  });
+});
+
+describe("the sidebar's timeline link (Phase 9 D13)", () => {
+  it.each(who)("is shown to %s only when they can browse the project, which uses Epic", async (person) => {
+    expect(await projectsModule.projectHasTimeline(db(), actors[person], projectKey)).toBe(
+      BROWSERS.includes(person) && expected(person, browse) === "allowed",
+    );
+    expect(await projectsModule.projectHasTimeline(db(), actors[person], "NOSUCHKEY")).toBe(false);
   });
 });
 

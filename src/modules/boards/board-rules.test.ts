@@ -137,11 +137,13 @@ describe("what a board shows (D17, D18)", () => {
       filters: ["mine", "recent"],
       cards: 200,
     });
+    // Epic lanes since Phase 9 (D18).
     expect(parseBoardView({ lanes: "epic", filter: ["mine"], cards: "150" })).toEqual({
-      lanes: "none",
+      lanes: "epic",
       filters: ["mine"],
       cards: 200,
     });
+    expect(parseBoardView({ lanes: "sprint" }).lanes).toBe("none");
     expect(parseBoardView({ cards: "9999" }).cards).toBe(MAX_CARDS_PER_COLUMN);
     expect(parseBoardView({ cards: "-1" }).cards).toBe(CARDS_PER_COLUMN);
   });

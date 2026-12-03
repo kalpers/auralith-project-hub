@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { requirePageAccount } from "@/http/current-actor";
-import { loadProjectHasBacklog } from "@/http/page-data";
+import { loadProjectHasBacklog, loadProjectHasTimeline } from "@/http/page-data";
 import type { ProjectColor } from "@/modules/permissions/project-permissions";
 
 import { AdminSidebar } from "./admin-sidebar";
@@ -77,7 +77,10 @@ export async function Page({
 
   if (sidebar && sidebar !== "admin") {
     const { project } = sidebar;
-    const hasBacklog = await loadProjectHasBacklog(actor, project.key);
+    const [hasBacklog, hasTimeline] = await Promise.all([
+      loadProjectHasBacklog(actor, project.key),
+      loadProjectHasTimeline(actor, project.key),
+    ]);
     return (
       <>
         <AppBar account={account} />
@@ -91,6 +94,7 @@ export async function Page({
               mayAdminister={project.mayAdminister}
               hasBoard={project.board}
               hasBacklog={hasBacklog}
+              hasTimeline={hasTimeline}
               header={
                 <div className="flex items-center gap-2">
                   <ProjectAvatar projectKey={project.key} color={project.color} size={28} />

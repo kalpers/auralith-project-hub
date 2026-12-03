@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Database } from "@/db";
 import * as schema from "@/db/schema";
 import { ensureOrganization } from "@/modules/organization/ensure-organization";
-import { BUILT_IN_TYPES, DEFAULT_PRIORITIES } from "@/modules/work-items/item-rules";
+import { BUILT_IN_LINK_TYPES, BUILT_IN_TYPES, DEFAULT_PRIORITIES } from "@/modules/work-items/item-rules";
 import { DEFAULT_RESOLUTIONS } from "@/modules/workflows/workflow-rules";
 
 import { migrateTestDatabase, prepareTestDatabase, siblingTestDatabase } from "../../helpers/test-database";
@@ -51,6 +51,7 @@ it("applies migrations to an empty database, and nothing the second time", async
     "idempotency_keys",
     "item_access_requests",
     "item_types",
+    "link_types",
     "organization_role_assignments",
     "organizations",
     "outbox_events",
@@ -69,6 +70,7 @@ it("applies migrations to an empty database, and nothing the second time", async
     "users",
     "work_item_history",
     "work_item_labels",
+    "work_item_links",
     "work_item_restriction_members",
     "work_item_restrictions",
     "work_items",
@@ -120,6 +122,25 @@ it("seeds the built-in item types and the priorities with the organization (D1, 
   expect(new Set(priorities.map((priority) => priority.organizationId))).toEqual(
     new Set([organization.id]),
   );
+});
+
+it("seeds the built-in link types with the organization (Phase 9 D7)", async () => {
+  const [organization] = await database.select().from(schema.organizations);
+  const rows = await database
+    .select({
+      organizationId: schema.linkTypes.organizationId,
+      builtIn: schema.linkTypes.builtIn,
+      name: schema.linkTypes.name,
+      outward: schema.linkTypes.outward,
+      inward: schema.linkTypes.inward,
+      symmetric: schema.linkTypes.symmetric,
+    })
+    .from(schema.linkTypes);
+  const seeded = rows.map(({ builtIn, name, outward, inward, symmetric }) => ({ builtIn, name, outward, inward, symmetric }));
+  expect(seeded.sort((a, b) => a.name.localeCompare(b.name))).toEqual(
+    [...BUILT_IN_LINK_TYPES].sort((a, b) => a.name.localeCompare(b.name)),
+  );
+  expect(new Set(rows.map((row) => row.organizationId))).toEqual(new Set([organization.id]));
 });
 
 it("seeds the resolutions with the organization, the default first (Phase 6 C5)", async () => {

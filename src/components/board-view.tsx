@@ -45,6 +45,7 @@ import {
 
 import { Avatar } from "./avatar";
 import { formatDay } from "./dates";
+import { EpicChip, ProgressBar } from "./epic-chip";
 import { buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
 import { LiveRefresh } from "./live-refresh";
@@ -88,14 +89,26 @@ function lanesOf(cards: Card[], lanes: Swimlane): Lane[] {
         ? card.assigneeId
           ? [card.assigneeId, card.assigneeName ?? "", `0${(card.assigneeName ?? "").toLowerCase()}`]
           : ["unassigned", "Unassigned", "1"]
-        : [card.priorityId, card.priorityName, card.priorityRank];
+        : lanes === "epic"
+          ? // By the epics' rank, compared as the server does (Phase 9 D18).
+            card.epic
+            ? [card.epic.id, `${card.epic.key} ${card.epic.summary}`, `0${card.epic.rank}`]
+            : ["no-epic", "No epic", "1"]
+          : [card.priorityId, card.priorityName, card.priorityRank];
     if (!groups.has(id)) groups.set(id, { id, label, cards: [], order });
     groups.get(id)!.cards.push(card);
   }
   return [...groups.values()].sort((a, b) =>
     typeof a.order === "number" && typeof b.order === "number"
       ? a.order - b.order
-      : String(a.order).localeCompare(String(b.order)),
+      : lanes === "epic"
+        ? // Rank keys compare byte by byte (Phase 7 D15).
+          String(a.order) < String(b.order)
+          ? -1
+          : String(a.order) > String(b.order)
+            ? 1
+            : 0
+        : String(a.order).localeCompare(String(b.order)),
   );
 }
 
@@ -142,12 +155,14 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
   const wide = useWide();
   const [cards, setCards] = useState(board.cards);
   const [counts, setCounts] = useState(board.columns);
+  const [progress, setProgress] = useState(board.epicProgress);
   const [shown, setShown] = useState(board.cards);
   // A new read of the board (a refresh or a live update) replaces what is shown.
   if (shown !== board.cards) {
     setShown(board.cards);
     setCards(board.cards);
     setCounts(board.columns);
+    setProgress(board.epicProgress);
   }
   const [message, setMessage] = useState<string | null>(null);
   const [said, setSaid] = useState("");
@@ -189,9 +204,10 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
       view: { filter: view.filters.join(","), cards: String(view.cards) },
     });
     if (!result.ok) return false;
-    const { card, columns } = result.value;
+    const { card, columns, epicProgress } = result.value;
     const byId = new Map(columns.map((column) => [column.id, column]));
     setCounts((current) => current.map((column) => ({ ...column, ...byId.get(column.id) })));
+    setProgress((current) => ({ ...current, ...epicProgress }));
     setCards((current) => patched(current, itemId, card));
     return true;
   };
@@ -318,6 +334,9 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
               <span className="font-normal text-muted">
                 {lane.cards.length === 1 ? "1 card" : `${lane.cards.length} cards`}
               </span>
+              {view.lanes === "epic" && progress[lane.id] && (
+                <ProgressBar progress={progress[lane.id]} unit={board.project.estimateUnit} words="hidden" />
+              )}
             </h2>
           )}
           <div className="flex gap-3">
@@ -601,6 +620,7 @@ function BoardCard({
           {card.key}
         </Link>
         {card.parentKey && <span className="text-muted">in {card.parentKey}</span>}
+        {card.epic && <EpicChip epic={card.epic} />}
         <PriorityLabel rank={card.priorityRank} name={card.priorityName} />
         {card.estimate !== null && (
           <span className="rounded-full bg-sidebar px-1.5 font-medium" title="Estimate">

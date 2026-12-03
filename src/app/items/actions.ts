@@ -21,14 +21,22 @@ import {
   ITEM_LEVELS,
   MAX_NOTE,
   normalizeTypeName,
+  parseItemKey,
   splitLabels,
   type EditableField,
 } from "@/modules/work-items/item-rules";
+import { addChildToEpic, setItemEpic, type EpicSaveResult } from "@/modules/work-items/hierarchy";
 import {
   changeItemType,
   createItemType,
   setProjectItemTypes,
 } from "@/modules/work-items/item-types";
+import {
+  addItemLink,
+  findLinkTargets,
+  removeItemLink,
+  type LinkResult,
+} from "@/modules/work-items/links";
 import {
   removeRestrictionAsAdmin,
   setItemRestriction,
@@ -69,7 +77,7 @@ function refresh(): void {
 
 const checkFields = {
   validation_failed:
-    "Check the fields: a summary is needed, labels are letters, digits, - _ and . only, and the assignee must be able to see the item.",
+    "Check the fields: a summary is needed, labels are letters, digits, - _ and . only, the start date can't be after the due date, and the assignee must be able to see the item.",
 };
 
 /** Creates an item or a subtask and opens it (2.1 to 2.5). The form's key makes a retry safe (D16). */
@@ -85,9 +93,11 @@ export async function createItemAction(_previous: ActionState, form: FormData) {
       priorityId: id(form, "priorityId"),
       assigneeUserId: optionalId(form, "assigneeUserId"),
       labels: splitLabels(text(form, "labels")),
+      startDate: text(form, "startDate") || null,
       dueDate: text(form, "dueDate") || null,
       estimate: text(form, "estimate") || null,
-      parentId: optionalId(form, "parentId"),
+      // A subtask's item, or the epic chosen for a new standard item (Phase 9 D6).
+      parentId: optionalId(form, "parentId") ?? optionalId(form, "epicId"),
       restriction: restrict
         ? {
             userIds: [...new Set([actor?.userId ?? "", ...ids(form, "restrictUser")])],
@@ -123,7 +133,87 @@ export async function saveItemFieldAction(input: {
   }, checkFields);
 }
 
+/** Sets, changes or clears a standard item's epic; a conflict returns the epic shown now (Phase 9 D3). */
+export async function setItemEpicAction(input: {
+  itemId: string;
+  shownEpicId: string | null;
+  epicId: string | null;
+}) {
+  return runCall<EpicSaveResult>(
+    async (actor) => {
+      const result = await setItemEpic(getDatabase(), actor, {
+        itemId: uuid.parse(input.itemId),
+        shownEpicId: input.shownEpicId === null ? null : uuid.parse(input.shownEpicId),
+        epicId: input.epicId === null ? null : uuid.parse(input.epicId),
+      });
+      if (result.outcome === "saved") refresh();
+      return result;
+    },
+    { validation_failed: "Choose an epic in this project. Only stories, tasks and bugs have one." },
+  );
+}
+
+/** Adds an existing item, by key, to an epic from the epic's screen (Phase 9 D6). */
+export async function addChildToEpicAction(_previous: ActionState, form: FormData) {
+  return runAction(
+    async (actor) => {
+      const key = parseItemKey(text(form, "childKey"));
+      if (!key) throw new AppError("not_found");
+      const { key: added } = await addChildToEpic(getDatabase(), actor, { epicId: id(form, "epicId"), child: key });
+      refresh();
+      return { message: `${added} added to this epic.` };
+    },
+    {
+      validation_failed: "Only a story, task or bug in this project can join the epic.",
+      forbidden: "You can't edit that item.",
+    },
+  );
+}
+
+/** Links two items (2.6, Phase 9 D9). */
+export async function addItemLinkAction(input: {
+  itemId: string;
+  linkTypeId: string;
+  otherItemId: string;
+  outward: boolean;
+}) {
+  return runCall<LinkResult>(
+    async (actor) => {
+      const result = await addItemLink(getDatabase(), actor, {
+        itemId: uuid.parse(input.itemId),
+        linkTypeId: uuid.parse(input.linkTypeId),
+        otherItemId: uuid.parse(input.otherItemId),
+        outward: z.boolean().parse(input.outward),
+      });
+      if (result.outcome === "linked") refresh();
+      return result;
+    },
+    { validation_failed: "Choose a kind of link and another item." },
+  );
+}
+
+export async function removeItemLinkAction(input: { itemId: string; linkId: string }) {
+  return runCall(async (actor) => {
+    await removeItemLink(getDatabase(), actor, {
+      itemId: uuid.parse(input.itemId),
+      linkId: uuid.parse(input.linkId),
+    });
+    refresh();
+    return null;
+  });
+}
+
 const query = z.string().max(100);
+
+/** Items to link to, by key or summary, only ones the person can view (Phase 9 D10). */
+export async function findLinkTargetsAction(input: { itemId: string; query: string }) {
+  return runCall((actor) =>
+    findLinkTargets(getDatabase(), actor, {
+      itemId: uuid.parse(input.itemId),
+      query: query.parse(input.query),
+    }),
+  );
+}
 
 /** People who can be assigned, by name (D6, D7). */
 export async function findAssigneesAction(input: {

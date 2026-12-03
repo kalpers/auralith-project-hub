@@ -1,19 +1,22 @@
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDatabase } from "@/db";
-import { itemAccessRequests, sbuMemberships, users, userSessions } from "@/db/schema";
+import { itemAccessRequests, linkTypes, sbuMemberships, users, userSessions, workItemLinks } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
 import { openLiveTopic } from "@/modules/live-updates/live-hub";
 import type { Actor } from "@/modules/permissions/authorize";
 import * as requestsModule from "@/modules/work-items/access-requests";
+import * as hierarchyModule from "@/modules/work-items/hierarchy";
 import * as typesModule from "@/modules/work-items/item-types";
 import * as sprintsModule from "@/modules/sprints/sprints";
 import * as restrictionsModule from "@/modules/work-items/restrictions";
 import * as itemsModule from "@/modules/work-items/work-items";
+import * as linksModule from "@/modules/work-items/links";
+import * as timelineModule from "@/modules/work-items/timeline";
 import * as workflowsModule from "@/modules/workflows/workflows";
 import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
@@ -86,6 +89,9 @@ let owningSbuId: string;
 let setterId: string;
 let plannedSprintId: string;
 let activeSprintId: string;
+let linkPartnerId: string;
+let relatesTypeId: string;
+let organizationId: string;
 
 const SIGNED_IN: Who[] = who.slice(5) as Who[];
 const BROWSERS: Who[] = [
@@ -121,6 +127,32 @@ const restricted: Rule = { allowed: IN_RESTRICTION, refusal: "not_found" };
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
 
 const backlogView = { filters: [], text: "", rows: 100 };
+const timelineView = { zoom: "months" as const, open: [], showDone: false };
+/** Dates no item has, so an allowed call is a conflict and changes nothing. */
+const staleDates = { startDate: "2000-01-01", dueDate: null };
+
+/**
+ * A fresh "relates" link from an item to the partner, made directly, so removing it is allowed for
+ * anyone who may and a refused call leaves it alone.
+ */
+async function freshLink(fromId: string): Promise<string> {
+  const [from, to] = [fromId, linkPartnerId].sort();
+  const [link] = await db()
+    .insert(workItemLinks)
+    .values({
+      organizationId,
+      linkTypeId: relatesTypeId,
+      sourceItemId: from,
+      targetItemId: to,
+      createdByUserId: setterId,
+    })
+    .onConflictDoUpdate({
+      target: [workItemLinks.linkTypeId, workItemLinks.sourceItemId, workItemLinks.targetItemId],
+      set: { createdByUserId: setterId },
+    })
+    .returning({ id: workItemLinks.id });
+  return link.id;
+}
 
 /** A fresh open request on the restricted item, from someone who can't see it. */
 async function openRequest(): Promise<string> {
@@ -371,6 +403,44 @@ const operations: Record<string, Operation> = {
         requestKey: randomUUID(),
       }),
   },
+  // Phase 9: hierarchy, links and the timeline.
+  setItemEpic: {
+    rule: members,
+    run: (actor) => hierarchyModule.setItemEpic(db(), actor, { itemId, shownEpicId: randomUUID(), epicId: null }),
+  },
+  addChildToEpic: {
+    rule: members,
+    // A task is no epic, so an allowed call is refused as invalid.
+    run: (actor) => hierarchyModule.addChildToEpic(db(), actor, { epicId: itemId, child: { id: itemId } }),
+  },
+  listItemLinks: { rule: browse, run: (actor) => linksModule.listItemLinks(db(), actor, itemId) },
+  findLinkTargets: {
+    rule: members,
+    run: (actor) => linksModule.findLinkTargets(db(), actor, { itemId, query: "te" }),
+  },
+  addItemLink: {
+    rule: members,
+    // To itself, so an allowed call is refused as invalid.
+    run: (actor) =>
+      linksModule.addItemLink(db(), actor, { itemId, linkTypeId: relatesTypeId, otherItemId: itemId, outward: true }),
+  },
+  removeItemLink: {
+    rule: members,
+    run: async (actor) => linksModule.removeItemLink(db(), actor, { itemId, linkId: await freshLink(itemId) }),
+  },
+  getTimeline: {
+    rule: browse,
+    run: (actor) => timelineModule.getTimeline(db(), actor, { projectKey, view: timelineView }),
+  },
+  getTimelineRow: {
+    rule: browse,
+    run: (actor) => timelineModule.getTimelineRow(db(), actor, { projectKey, view: timelineView, itemId }),
+  },
+  setItemDates: {
+    rule: members,
+    run: (actor) =>
+      timelineModule.setItemDates(db(), actor, { itemId, shown: staleDates, startDate: null, dueDate: null }),
+  },
   setProjectItemTypes: {
     rule: administer,
     // No standard type, so an allowed call is refused as invalid.
@@ -430,6 +500,46 @@ const restrictedOperations: Record<string, Operation> = {
   "live: item": {
     rule: restricted,
     run: (actor) => openLiveTopic(db(), actor, { itemId: restrictedId }),
+  },
+  setItemEpic: {
+    rule: restricted,
+    run: (actor) =>
+      hierarchyModule.setItemEpic(db(), actor, { itemId: restrictedId, shownEpicId: randomUUID(), epicId: null }),
+  },
+  addChildToEpic: {
+    rule: restricted,
+    run: (actor) =>
+      hierarchyModule.addChildToEpic(db(), actor, { epicId: restrictedId, child: { id: restrictedId } }),
+  },
+  listItemLinks: { rule: restricted, run: (actor) => linksModule.listItemLinks(db(), actor, restrictedId) },
+  findLinkTargets: {
+    rule: restricted,
+    run: (actor) => linksModule.findLinkTargets(db(), actor, { itemId: restrictedId, query: "te" }),
+  },
+  addItemLink: {
+    rule: restricted,
+    run: (actor) =>
+      linksModule.addItemLink(db(), actor, {
+        itemId: restrictedId,
+        linkTypeId: relatesTypeId,
+        otherItemId: restrictedId,
+        outward: true,
+      }),
+  },
+  removeItemLink: {
+    rule: restricted,
+    run: async (actor) =>
+      linksModule.removeItemLink(db(), actor, { itemId: restrictedId, linkId: await freshLink(restrictedId) }),
+  },
+  setItemDates: {
+    rule: restricted,
+    run: (actor) =>
+      timelineModule.setItemDates(db(), actor, {
+        itemId: restrictedId,
+        shown: staleDates,
+        startDate: null,
+        dueDate: null,
+      }),
   },
   transitionItem: { rule: restricted, run: (actor) => staleMove(restrictedId)(actor) },
   moveCard: { rule: restricted, run: (actor) => staleDrop(restrictedId)(actor) },
@@ -523,6 +633,16 @@ beforeAll(async () => {
   restrictedRequestItem = (await createTestItem(owningMember.actor, projectId, { restriction: members }))
     .itemId;
 
+  // An item to link to, outside the sprint (Phase 9).
+  organizationId = owningMember.user.organizationId;
+  linkPartnerId = (await createTestItem(owningMember.actor, projectId)).itemId;
+  relatesTypeId = (
+    await db()
+      .select({ id: linkTypes.id })
+      .from(linkTypes)
+      .where(and(eq(linkTypes.organizationId, owningMember.user.organizationId), eq(linkTypes.builtIn, "relates")))
+  )[0].id;
+
   // A planned sprint, and a running one holding the three items, so the Scrum board shows them
   // (Phase 8 D16). Items made later stay in the backlog.
   plannedSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
@@ -579,6 +699,16 @@ const notProtected = [
   "insertPlannedSprint",
   "activeSprint",
   "plannableSprints",
+  "visibleInProject",
+  "epicIdOf",
+  "progressOfEpics",
+  "progressOf",
+  "listEpicChoices",
+  "visibleItems",
+  "epicChildren",
+  "epicsById",
+  "blockingLinks",
+  "announceLinkedItems",
 ];
 
 it("covers every exported operation", () => {
@@ -594,6 +724,9 @@ it("covers every exported operation", () => {
     sprintsModule,
     planItemsModule,
     completeSprintModule,
+    hierarchyModule,
+    linksModule,
+    timelineModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -713,6 +846,24 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
         position: null,
         requestKey: randomUUID(),
       }),
+    setItemEpic: (actor, id) =>
+      hierarchyModule.setItemEpic(db(), actor, { itemId: id, shownEpicId: null, epicId: null }),
+    // A hidden epic is refused as a missing one, whatever the item's epic is now (C3).
+    "setItemEpic: the epic": (actor, id) =>
+      hierarchyModule.setItemEpic(db(), actor, { itemId, shownEpicId: null, epicId: id }),
+    "addChildToEpic: the epic": (actor, id) =>
+      hierarchyModule.addChildToEpic(db(), actor, { epicId: id, child: { id: itemId } }),
+    "addChildToEpic: the child": (actor, id) =>
+      hierarchyModule.addChildToEpic(db(), actor, { epicId: itemId, child: { id } }),
+    listItemLinks: (actor, id) => linksModule.listItemLinks(db(), actor, id),
+    findLinkTargets: (actor, id) => linksModule.findLinkTargets(db(), actor, { itemId: id, query: "te" }),
+    "addItemLink: this item": (actor, id) =>
+      linksModule.addItemLink(db(), actor, { itemId: id, linkTypeId: relatesTypeId, otherItemId: itemId, outward: true }),
+    "addItemLink: the other item": (actor, id) =>
+      linksModule.addItemLink(db(), actor, { itemId, linkTypeId: relatesTypeId, otherItemId: id, outward: true }),
+    removeItemLink: (actor, id) => linksModule.removeItemLink(db(), actor, { itemId: id, linkId: randomUUID() }),
+    setItemDates: (actor, id) =>
+      timelineModule.setItemDates(db(), actor, { itemId: id, shown: staleDates, startDate: null, dueDate: null }),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(
@@ -754,12 +905,16 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
         row: await outcomeOf(async () =>
           (await sprintsModule.getBacklogRow(db(), actor, { projectKey, itemId: id, view: backlogView })).row,
         ),
+        timeline: await outcomeOf(async () =>
+          timelineModule.getTimelineRow(db(), actor, { projectKey, itemId: id, view: timelineView }),
+        ),
       };
     };
     const hidden = await read(restrictedId);
     expect(await read(randomUUID())).toEqual(hidden);
-    if (BROWSERS.includes(person)) expect(hidden).toEqual({ card: null, row: null });
-    else expect(hidden).toEqual({ card: "not_found", row: "not_found" });
+    const none = { row: null, epic: null, dependencies: [] };
+    if (BROWSERS.includes(person)) expect(hidden).toEqual({ card: null, row: null, timeline: none });
+    else expect(hidden).toEqual({ card: "not_found", row: "not_found", timeline: "not_found" });
   });
 
   it("removal from the SBU hides an item that was visible", async () => {

@@ -2,10 +2,11 @@
 
 import type { JSONContent } from "@tiptap/core";
 import { Pencil } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
-import { saveItemFieldAction, suggestLabelsAction } from "@/app/items/actions";
+import { saveItemFieldAction, setItemEpicAction, suggestLabelsAction } from "@/app/items/actions";
 import { planItemsAction } from "@/app/projects/sprint-actions";
 import type { EstimateUnit } from "@/modules/permissions/project-permissions";
 import type { RichText as Document } from "@/modules/work-items/content";
@@ -514,23 +515,26 @@ export function LabelsField({
   );
 }
 
-/** A calendar day, without time (D6). */
+/** A calendar day, without time (D6): the due date, or the start date (Phase 9 C1). */
 export function DueDateField({
   itemId,
   value,
   shown,
   mayEdit,
+  field = "dueDate",
 }: {
   itemId: string;
   value: string | null;
   shown: ReactNode;
   mayEdit: boolean;
+  field?: "dueDate" | "startDate";
 }) {
-  const { save, message, setMessage, pending } = useFieldSave(itemId, "dueDate");
+  const { save, message, setMessage, pending } = useFieldSave(itemId, field);
   const { baseline, setBaseline, editing, changedElsewhere } = useEditing<{ day: string | null }>(
-    "dueDate",
+    field,
     { day: value },
   );
+  const label = field === "dueDate" ? "Due date" : "Start date";
   const [draft, setDraft] = useState(value ?? "");
   const inputId = useId();
 
@@ -541,11 +545,11 @@ export function DueDateField({
   };
 
   return (
-    <Detail label="Due date">
+    <Detail label={label}>
       {editing ? (
         <>
           <label htmlFor={inputId} className="sr-only">
-            Due date
+            {label}
           </label>
           <input
             id={inputId}
@@ -579,7 +583,7 @@ export function DueDateField({
           <span className="pt-0.5">{value ? shown : <span className="text-muted">None</span>}</span>
           {mayEdit && (
             <EditButton
-              label="Edit due date"
+              label={`Edit ${label.toLowerCase()}`}
               onClick={() => {
                 setDraft(value ?? "");
                 setMessage(null);
@@ -685,6 +689,99 @@ export function EstimateField({
             />
           )}
         </div>
+      )}
+      <FieldMessage message={message} />
+    </Detail>
+  );
+}
+
+type EpicChoice = { id: string; key: string; summary: string };
+
+/**
+ * A standard item's epic (6.1, Phase 9 D3): chosen among the project's epics the person can view,
+ * by people who can edit the item. A subtask shows its parent's, read only. A hidden epic shows as
+ * none.
+ */
+export function EpicField({
+  itemId,
+  value,
+  choices,
+  mayChoose,
+  inherited,
+}: {
+  itemId: string;
+  value: EpicChoice | null;
+  choices: EpicChoice[];
+  mayChoose: boolean;
+  inherited: boolean;
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState<Message>(null);
+  const [pending, setPending] = useState(false);
+  const selectId = useId();
+  // The screen keys this field by its value, so a change elsewhere starts it afresh.
+  const [chosen, setChosen] = useState(value?.id ?? "");
+  const options = value && !choices.some((choice) => choice.id === value.id) ? [value, ...choices] : choices;
+
+  const choose = async (epicId: string) => {
+    setChosen(epicId);
+    setPending(true);
+    try {
+      const result = await setItemEpicAction({ itemId, shownEpicId: value?.id ?? null, epicId: epicId || null });
+      if (!result.ok) {
+        setChosen(value?.id ?? "");
+        setMessage({ kind: "error", text: result.message });
+      } else if (result.value.outcome === "conflict") {
+        setChosen(value?.id ?? "");
+        setMessage({ kind: "conflict", text: CONFLICT });
+      } else setMessage(null);
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const shown = value ? (
+    <Link href={`/items/${value.key}`} className="text-link">
+      {value.key} {value.summary}
+    </Link>
+  ) : (
+    <span className="text-muted">None</span>
+  );
+  return (
+    <Detail label="Epic">
+      {mayChoose && !inherited ? (
+        <>
+          <label htmlFor={selectId} className="sr-only">
+            Epic
+          </label>
+          <select
+            id={selectId}
+            disabled={pending}
+            value={chosen}
+            onChange={(event) => void choose(event.target.value)}
+            className={`max-w-full py-1 text-sm ${inputClass}`}
+          >
+            <option value="">None</option>
+            {options.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.key} {choice.summary}
+              </option>
+            ))}
+          </select>
+          {value && (
+            <p className="mt-1 text-xs">
+              <Link href={`/items/${value.key}`} className="text-link">
+                Open {value.key}
+              </Link>
+            </p>
+          )}
+        </>
+      ) : (
+        <span className="inline-block pt-1.5 break-words">
+          {shown}
+          {inherited && <span className="block text-xs text-muted">From its parent</span>}
+        </span>
       )}
       <FieldMessage message={message} />
     </Detail>

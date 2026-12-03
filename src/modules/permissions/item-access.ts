@@ -87,7 +87,7 @@ export type AuthorizedItem = {
   user: AuthorizedUser;
   item: ItemRow;
   project: typeof projects.$inferSelect;
-  level: "standard" | "subtask";
+  level: "epic" | "standard" | "subtask";
   permissions: Set<ProjectPermission>;
 };
 

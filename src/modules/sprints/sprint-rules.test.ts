@@ -129,6 +129,11 @@ describe("the backlog's address and search (D12)", () => {
     expect(parseBacklogView({ rows: "99999" }).rows).toBe(BACKLOG_ROWS);
     expect(parseBacklogView({ rows: "5000" }).rows).toBe(MAX_BACKLOG_ROWS);
     expect(parseBacklogView({ q: "x".repeat(300) }).text).toHaveLength(100);
+    // The epic filter (Phase 9 D19): a number, or items without an epic.
+    expect(parseBacklogView({ epic: "12" }).epic).toBe(12);
+    expect(parseBacklogView({ epic: "none" }).epic).toBe("none");
+    expect(parseBacklogView({ epic: "WEB-12" })).not.toHaveProperty("epic");
+    expect(parseBacklogView({ epic: "0" })).not.toHaveProperty("epic");
   });
 
   it("matches a number, a key or words, with like wildcards escaped", () => {

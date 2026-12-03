@@ -18,18 +18,20 @@ export type HistoryEntry = {
   actorName: string;
 };
 
-const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "status-moved">, string> = {
+const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "status-moved" | "link">, string> = {
   summary: "summary",
   description: "description",
   type: "type",
   priority: "priority",
   assignee: "assignee",
   labels: "labels",
+  startDate: "start date",
   dueDate: "due date",
   status: "status",
   resolution: "resolution",
   estimate: "estimate",
   sprint: "sprint",
+  parent: "epic",
 };
 
 function shown(field: HistoryField, value: Value): ReactNode {
@@ -37,7 +39,9 @@ function shown(field: HistoryField, value: Value): ReactNode {
     // No sprint is the backlog (Phase 8 D2).
     return <span className="text-muted">{field === "sprint" ? "the backlog" : "none"}</span>;
   }
-  if (field === "dueDate" && typeof value === "string") return formatDay(value);
+  if ((field === "dueDate" || field === "startDate") && typeof value === "string") return formatDay(value);
+  // An epic, by key (Phase 9 D12).
+  if (field === "parent") return String(value);
   if (Array.isArray(value)) return value.join(", ");
   return <q className="break-words">{String(value)}</q>;
 }
@@ -52,6 +56,9 @@ function describe(entry: HistoryEntry): ReactNode {
       return entry.to ? "restricted the item" : "removed the restriction";
     case "description":
       return "changed the description";
+    case "link":
+      // "blocks WEB-3", from this item's side (Phase 9 D12).
+      return entry.to ? <>added the link {String(entry.to)}</> : <>removed the link {String(entry.from)}</>;
     case "sprint":
       return (
         <>

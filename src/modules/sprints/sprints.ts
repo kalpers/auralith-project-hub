@@ -28,6 +28,14 @@ import {
   PROJECT_PERMISSIONS,
   type ProjectPermission,
 } from "@/modules/permissions/project-permissions";
+import {
+  epicIdOf,
+  epicsById,
+  listEpicChoices,
+  progressOf,
+  progressOfEpics,
+  visibleInProject,
+} from "@/modules/work-items/hierarchy";
 import { writeHistoryForItems } from "@/modules/work-items/history";
 import { DEFAULT_PRIORITY, formatItemKey } from "@/modules/work-items/item-rules";
 import { typeOrder } from "@/modules/work-items/item-types";
@@ -441,7 +449,7 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
   const shown = and(
     eq(workItems.projectId, project.id),
     itemFilter(user.id, "project.browse", project.id),
-    sql`${itemTypes.builtIn} is distinct from 'epic'`,
+    sql`${itemTypes.level} <> 'epic'`,
     kind === "scrum"
       ? and(
           eq(itemTypes.level, "standard"),
@@ -476,6 +484,18 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
       search.number === null
         ? sql`lower(${workItems.summary}) like ${search.pattern}`
         : sql`(${workItems.number} = ${search.number} or lower(${workItems.summary}) like ${search.pattern})`,
+    );
+  }
+  // By epic (Phase 9 D19). An epic the reader can't view counts as none, and asking for one by
+  // number matches nothing, as for a missing one.
+  const visibleEpic = (id: SQL) => sql`${id} in ${visibleInProject(user.id, project.id)}`;
+  if (view.epic === "none") {
+    filters.push(sql`(${epicIdOf()} is null or not ${visibleEpic(epicIdOf())})`);
+  } else if (view.epic !== undefined) {
+    filters.push(
+      sql`${epicIdOf()} = (select e.id from work_items e join item_types et on et.id = e.item_type_id
+        where e.project_id = ${project.id} and e.number = ${view.epic} and et.level = 'epic'
+          and ${visibleEpic(sql`e.id`)})`,
     );
   }
   const matching = await tx
@@ -532,6 +552,8 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
       estimate: workItems.estimate,
       dueDate: workItems.dueDate,
       parentNumber: parent.number,
+      parentId: workItems.parentId,
+      epicId: epicIdOf(),
       subtasks: sql<number>`(select count(*) from work_items c where c.parent_id = ${workItems.id} and c.id in ${visibleChildren})::int`,
       hasLabels: sql<boolean>`exists (select 1 from work_item_labels l where l.item_id = ${workItems.id})`,
       hasDescription: sql<boolean>`${workItems.description} is not null`,
@@ -550,6 +572,16 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
       ),
     )
     .orderBy(asc(ranked.section), asc(ranked.position));
+  // Epics on rows, and the epics panel: open epics the reader can view (Phase 9 D19).
+  const epicOfRow = await epicsById(
+    tx,
+    user.id,
+    project.id,
+    project.key,
+    rows.flatMap((row) => (row.epicId ? [row.epicId] : [])),
+  );
+  const openEpics = onlyItemId ? [] : (await listEpicChoices(tx, user.id, project.id)).filter((epic) => !epic.done);
+  const panelProgress = await progressOfEpics(tx, user.id, project.id, openEpics.map((epic) => epic.id));
   // Kanban: the column after the backlog, where "Move to the board" takes an item (D17).
   const workflow = kind === "kanban" ? await loadWorkflow(tx, project.id) : null;
   // What the "Create" line offers (D13): types that can be rows, and the usual priority.
@@ -564,7 +596,7 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
               and(
                 eq(projectItemTypes.projectId, project.id),
                 eq(itemTypes.level, "standard"),
-                sql`${itemTypes.builtIn} is distinct from 'epic'`,
+                sql`${itemTypes.level} <> 'epic'`,
               ),
             )
             .orderBy(...typeOrder),
@@ -618,12 +650,25 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
       assigneeName: row.assigneeName,
       estimate: row.estimate,
       dueDate: row.dueDate,
-      parentKey: row.parentNumber === null ? null : formatItemKey(project.key, row.parentNumber),
+      // A subtask's item; a standard item's parent is its epic, shown as the epic instead.
+      parentKey:
+        row.parentNumber === null || row.parentId === row.epicId
+          ? null
+          : formatItemKey(project.key, row.parentNumber),
+      epic: (() => {
+        const epic = row.epicId ? epicOfRow.get(row.epicId) : undefined;
+        return epic ? { id: epic.id, key: epic.key, summary: epic.summary } : null;
+      })(),
       subtasks: row.subtasks,
       hasLabels: row.hasLabels,
       hasDescription: row.hasDescription,
     })),
     rowsPerBacklog: view.rows,
+    epics: openEpics.map((epic) => ({
+      ...epic,
+      number: Number(epic.key.slice(epic.key.lastIndexOf("-") + 1)),
+      progress: progressOf(panelProgress, epic.id),
+    })),
     create,
     /** For completing the active sprint from the backlog (D6). */
     active:

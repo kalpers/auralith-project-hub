@@ -11,7 +11,10 @@ import { loadCreateItemPage, pageKey, pageText } from "@/http/page-data";
 
 export const metadata: Metadata = { title: "Create item" };
 
-/** Create an item, or with `?parent=KEY-1` a subtask of it, for people with "create items" (D8). */
+/**
+ * Create an item for people with "create items" (D8). With `?parent=KEY-1` it makes a subtask of a
+ * story, task or bug, or a child of an epic (Phase 9 D6).
+ */
 export default async function CreateItemPage({
   params,
   searchParams,
@@ -24,10 +27,13 @@ export default async function CreateItemPage({
   const parentKey = pageText((await searchParams).parent, 40);
   const { project, options } = await loadCreateItemPage(actor, key, parentKey);
   const { parent } = options;
+  const subtask = parent?.level === "standard";
 
   return (
     <Page
-      title={parent ? `Create a subtask of ${parent.key}` : "Create item"}
+      title={
+        !parent ? "Create item" : subtask ? `Create a subtask of ${parent.key}` : `Create a child item of ${parent.key}`
+      }
       sidebar={{
         project: {
           key: project.key,
@@ -49,13 +55,15 @@ export default async function CreateItemPage({
     >
       {options.types.length === 0 ? (
         <Notice kind="warning">
-          This project has no {parent ? "subtask" : "item"} types turned on. A project
+          This project has no {subtask ? "subtask" : "item"} types turned on. A project
           administrator can turn them on in the project&apos;s settings.
         </Notice>
       ) : (
         <CreateItemForm
           projectId={options.project.id}
           parentId={parent?.id ?? null}
+          parentLevel={parent?.level ?? null}
+          epics={options.epics}
           requestKey={randomUUID()}
           types={options.types}
           priorities={options.priorities}
@@ -64,7 +72,7 @@ export default async function CreateItemPage({
           estimateUnit={options.project.estimateUnit}
         />
       )}
-      {parent && (
+      {subtask && (
         <p className="text-sm text-muted">
           A subtask can be seen by the same people as {parent.key}.
         </p>

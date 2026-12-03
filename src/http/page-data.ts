@@ -14,7 +14,11 @@ import {
   listLeadCandidates,
   listProjects,
   projectHasBacklog,
+  projectHasTimeline,
 } from "@/modules/projects/projects";
+import { listItemLinks } from "@/modules/work-items/links";
+import { getTimeline } from "@/modules/work-items/timeline";
+import type { TimelineView } from "@/modules/work-items/timeline-rules";
 import { getSbu, listSbuMembers, listSbus, reviewSbuAccess } from "@/modules/sbus/sbus";
 import { listProjectAccessRequests } from "@/modules/work-items/access-requests";
 import { LIST_SORTS, parseItemKey, type ListSort } from "@/modules/work-items/item-rules";
@@ -172,11 +176,16 @@ export const loadCreateItemPage = (actor: Actor, key: string, parentKey: string)
     };
   });
 
-export const loadItemPage = (actor: Actor, key: { projectKey: string; number: number }) =>
+export const loadItemPage = (
+  actor: Actor,
+  key: { projectKey: string; number: number },
+  options: { children?: number } = {},
+) =>
   loadForPage(async () => {
-    const item = await getItem(getDatabase(), actor, key);
+    const item = await getItem(getDatabase(), actor, key, options);
     return {
       item,
+      links: await listItemLinks(getDatabase(), actor, item.id),
       history: await listItemHistory(getDatabase(), actor, item.id),
       restriction: item.permissions.includes("items.edit")
         ? await getItemRestriction(getDatabase(), actor, item.id)
@@ -223,6 +232,14 @@ export const loadBoardSettingsPage = (actor: Actor, key: string) =>
 /** Whether a project's sidebar links to a backlog (Phase 8 D19). False when it can't be browsed. */
 export const loadProjectHasBacklog = (actor: Actor, key: string) =>
   projectHasBacklog(getDatabase(), actor, key);
+
+/** Whether a project's sidebar links to a timeline (Phase 9 D13). False when it can't be browsed. */
+export const loadProjectHasTimeline = (actor: Actor, key: string) =>
+  projectHasTimeline(getDatabase(), actor, key);
+
+/** A timeline, with its zoom, expanded epics and Done epics from the address (Phase 9 D14). */
+export const loadTimelinePage = (actor: Actor, key: string, view: TimelineView) =>
+  loadForPage(() => getTimeline(getDatabase(), actor, { projectKey: key, view }));
 
 /** A backlog, with its quick filters, text and row count from the address (Phase 8 D12). */
 export const loadBacklogPage = (actor: Actor, key: string, view: BacklogView) =>

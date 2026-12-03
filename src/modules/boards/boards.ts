@@ -25,6 +25,7 @@ import {
   PROJECT_PERMISSIONS,
   type ProjectTemplate,
 } from "@/modules/permissions/project-permissions";
+import { epicIdOf, epicsById } from "@/modules/work-items/hierarchy";
 import { formatItemKey } from "@/modules/work-items/item-rules";
 import type { WorkflowDefinition } from "@/modules/workflows/workflow-rules";
 import { loadWorkflow } from "@/modules/workflows/workflows";
@@ -270,7 +271,7 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
     const shown = and(
       eq(workItems.projectId, project.id),
       itemFilter(user.id, "project.browse", project.id),
-      sql`${itemTypes.builtIn} is distinct from 'epic'`,
+      sql`${itemTypes.level} <> 'epic'`,
       days === null
         ? undefined
         : sql`not (${workflowStatuses.category} = 'done' and ${workItems.statusChangedAt} < now() - make_interval(days => ${days}::int))`,
@@ -328,6 +329,8 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
         estimate: workItems.estimate,
         position: ranked.position,
         parentNumber: parent.number,
+        parentId: workItems.parentId,
+        epicId: epicIdOf(),
         hasLabels: sql<boolean>`exists (select 1 from work_item_labels l where l.item_id = ${workItems.id})`,
         hasDescription: sql<boolean>`${workItems.description} is not null`,
       })
@@ -354,6 +357,15 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
 
     const byId = new Map(live.map((status) => [status.id, status]));
     const placed = new Set(allColumns.flatMap((column) => column.statusIds));
+    // Epics the reader can view, for lanes and progress (Phase 9 D18). A hidden one is left out, so
+    // its items fall in "No epic".
+    const epics = await epicsById(
+      tx,
+      user.id,
+      project.id,
+      project.key,
+      rows.flatMap((row) => (row.epicId ? [row.epicId] : [])),
+    );
     return {
       project: {
         id: project.id,
@@ -395,10 +407,20 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
         dueDate: row.dueDate,
         estimate: row.estimate,
         position: row.position,
-        parentKey: row.parentNumber === null ? null : formatItemKey(project.key, row.parentNumber),
+        // A subtask's parent; a standard item's parent is its epic, shown as the epic instead.
+        parentKey:
+          row.parentNumber === null || row.epicId === row.parentId
+            ? null
+            : formatItemKey(project.key, row.parentNumber),
+        epic: (() => {
+          const epic = row.epicId ? epics.get(row.epicId) : undefined;
+          return epic ? { id: epic.id, key: epic.key, summary: epic.summary, rank: epic.rank } : null;
+        })(),
         hasLabels: row.hasLabels,
         hasDescription: row.hasDescription,
       })),
+      /** Progress of the epics on cards, for epic lanes (Phase 9 D18). */
+      epicProgress: Object.fromEntries([...epics.values()].map((epic) => [epic.id, epic.progress])),
       statuses: live.map(({ id, name, category, position }) => ({ id, name, category, position })),
       offBoard: live.filter((status) => !placed.has(status.id)).length,
       transitions: transitions.map(({ id, fromStatusId, toStatusId, name, permission, requiredFields }) => ({
@@ -432,6 +454,7 @@ export async function getBoardCard(
     return {
       card: view.cards[0] ?? null,
       columns: view.columns.map(({ id, count, matching }) => ({ id, count, matching })),
+      epicProgress: view.epicProgress,
     };
   });
 }

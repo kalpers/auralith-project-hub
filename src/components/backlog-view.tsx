@@ -39,6 +39,7 @@ import { formatEstimate, MAX_SUMMARY } from "@/modules/work-items/item-rules";
 
 import { Avatar } from "./avatar";
 import { formatDay } from "./dates";
+import { EpicChip, ProgressBar } from "./epic-chip";
 import { Badge, buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
 import { LiveRefresh } from "./live-refresh";
@@ -134,7 +135,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
   const mayManage = permissions.has("sprints.manage");
   const scrum = backlog.kind === "scrum";
   const unit = backlog.project.estimateUnit;
-  const filtered = view.filters.length > 0 || view.text !== "";
+  const filtered = view.filters.length > 0 || view.text !== "" || view.epic !== undefined;
   const searchId = useId();
   const dndId = useId();
 
@@ -167,6 +168,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
     if (next.filters.length > 0) params.set("filter", next.filters.join(","));
     if (next.text) params.set("q", next.text);
     if (next.rows > backlog.rowsPerBacklog || change.rows) params.set("rows", String(next.rows));
+    if (next.epic !== undefined) params.set("epic", String(next.epic));
     const query = params.toString();
     return query ? `${pathname}?${query}` : pathname;
   };
@@ -176,7 +178,12 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
     const result = await getBacklogRowAction({
       projectKey: backlog.project.key,
       itemId,
-      view: { filter: view.filters.join(","), q: view.text, rows: String(view.rows) },
+      view: {
+        filter: view.filters.join(","),
+        q: view.text,
+        rows: String(view.rows),
+        epic: view.epic === undefined ? undefined : String(view.epic),
+      },
     });
     if (!result.ok) return false;
     const { row, sprints, backlog: totals } = result.value;
@@ -433,7 +440,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
     </div>
   );
 
-  return (
+  const main = (
     <div>
       <LiveRefresh topic={{ project: backlog.project.id }} onItem={onItem} />
       <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -559,6 +566,68 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
         content
       )}
     </div>
+  );
+
+  // The epics panel (Phase 9 D19), beside the sections on wide screens and above them on narrow ones.
+  if (backlog.epics.length === 0 && view.epic === undefined) return main;
+  return (
+    <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <EpicsPanel
+        epics={backlog.epics}
+        unit={unit}
+        chosen={view.epic}
+        href={(epic) => address({ epic })}
+      />
+      <div className="min-w-0">{main}</div>
+    </div>
+  );
+}
+
+/** Open epics the reader can view, with progress; choosing one shows only its items (Phase 9 D19). */
+function EpicsPanel({
+  epics,
+  unit,
+  chosen,
+  href,
+}: {
+  epics: BacklogData["epics"];
+  unit: "points" | "hours";
+  chosen: View["epic"];
+  href: (epic: View["epic"]) => string;
+}) {
+  const choice = (label: ReactNode, epic: View["epic"], key: string) => (
+    <li key={key}>
+      <Link
+        href={href(epic)}
+        aria-current={chosen === epic ? "true" : undefined}
+        className={`block rounded-md px-2 py-1.5 text-sm ${
+          chosen === epic ? "bg-accent-soft font-semibold text-accent" : "hover:bg-hover"
+        }`}
+      >
+        {label}
+      </Link>
+    </li>
+  );
+  return (
+    <nav aria-label="Epics" className="min-w-0">
+      <h2 className="mb-1 text-sm font-semibold">Epics</h2>
+      <ul className="space-y-0.5">
+        {choice("All items", undefined, "all")}
+        {epics.map((epic) =>
+          choice(
+            <span className="block min-w-0">
+              <span className="block truncate">
+                <span className="text-muted">{epic.key}</span> {epic.summary}
+              </span>
+              <ProgressBar progress={epic.progress} unit={unit} words="hidden" />
+            </span>,
+            epic.number,
+            epic.id,
+          ),
+        )}
+        {choice("No epic", "none", "none")}
+      </ul>
+    </nav>
   );
 }
 
@@ -687,6 +756,7 @@ function RowItem({
       </Link>
       <span className="flex flex-wrap items-center gap-2 text-xs">
         {!scrum && row.parentKey && <span className="text-muted">in {row.parentKey}</span>}
+        {row.epic && <EpicChip epic={row.epic} />}
         {row.subtasks > 0 && (
           <span className="text-muted">{row.subtasks === 1 ? "1 subtask" : `${row.subtasks} subtasks`}</span>
         )}

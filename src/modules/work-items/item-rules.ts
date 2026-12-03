@@ -5,8 +5,11 @@ import type { ProjectTemplate } from "@/modules/permissions/project-permissions"
  * and per-field conflicts. The schema, commands and screens share them.
  */
 
-/** Standard items sit in the backlog and on boards; subtasks belong to one of them (2.5, D8). */
-export const ITEM_LEVELS = ["standard", "subtask"] as const;
+/**
+ * Three levels (6.1, Phase 9 C2): epics hold standard items, which sit in the backlog and on boards;
+ * subtasks belong to one standard item (2.5, D8).
+ */
+export const ITEM_LEVELS = ["epic", "standard", "subtask"] as const;
 export type ItemLevel = (typeof ITEM_LEVELS)[number];
 
 /** Our own icon names, drawn by the item type icon component (D1). */
@@ -24,7 +27,7 @@ export type ItemIcon = (typeof ITEM_ICONS)[number];
 
 /** The built-in types every organization starts with (2.1, D1). */
 export const BUILT_IN_TYPES = [
-  { builtIn: "epic", name: "Epic", icon: "epic", level: "standard" },
+  { builtIn: "epic", name: "Epic", icon: "epic", level: "epic" },
   { builtIn: "story", name: "Story", icon: "story", level: "standard" },
   { builtIn: "task", name: "Task", icon: "task", level: "standard" },
   { builtIn: "bug", name: "Bug", icon: "bug", level: "standard" },
@@ -143,14 +146,99 @@ export function formatItemKey(projectKey: string, number: number): string {
   return `${projectKey}-${number}`;
 }
 
-/** Whether a new item of this level may have this parent (2.5, D8). */
+/**
+ * Whether an item of this level may have this parent, in its own project (2.5, 6.1, Phase 9 D1): an
+ * epic has none, a standard item has none or an epic, and a subtask has a standard item.
+ */
 export function mayHaveParent(
   level: ItemLevel,
   parent: { level: ItemLevel; projectId: string } | null,
   projectId: string,
 ): boolean {
-  if (level === "standard") return parent === null;
-  return parent !== null && parent.level === "standard" && parent.projectId === projectId;
+  if (level === "epic") return parent === null;
+  if (parent === null) return level === "standard";
+  if (parent.projectId !== projectId) return false;
+  return level === "standard" ? parent.level === "epic" : parent.level === "standard";
+}
+
+/** Whether a start and due date may stand together: start on or before due (Phase 9 C1, D20). */
+export function datesInOrder(start: string | null, due: string | null): boolean {
+  return start === null || due === null || start <= due;
+}
+
+/** Link types every organization starts with (2.6, Phase 9 D7). Blocks is drawn on the timeline. */
+export const BUILT_IN_LINK_TYPES = [
+  { builtIn: "blocks", name: "Blocks", outward: "blocks", inward: "is blocked by", symmetric: false },
+  { builtIn: "relates", name: "Relates", outward: "relates to", inward: "relates to", symmetric: true },
+  {
+    builtIn: "duplicates",
+    name: "Duplicates",
+    outward: "duplicates",
+    inward: "is duplicated by",
+    symmetric: false,
+  },
+  { builtIn: "clones", name: "Clones", outward: "clones", inward: "is cloned from", symmetric: false },
+] as const;
+export type BuiltInLinkType = (typeof BUILT_IN_LINK_TYPES)[number]["builtIn"];
+export const BUILT_IN_LINK_KEYS = BUILT_IN_LINK_TYPES.map((type) => type.builtIn);
+export const MAX_LINK_PHRASE = 40;
+
+/** Links one item may have, hidden ones counted (Phase 9 D11). */
+export const MAX_LINKS = 500;
+
+/**
+ * How a link is stored (Phase 9 D8): as asked, or for a symmetric type with the smaller ID first, so
+ * "A relates to B" and "B relates to A" are one row.
+ */
+export function storedLink(
+  symmetric: boolean,
+  from: string,
+  to: string,
+): { sourceItemId: string; targetItemId: string } {
+  if (symmetric && to < from) return { sourceItemId: to, targetItemId: from };
+  return { sourceItemId: from, targetItemId: to };
+}
+
+/** The phrase a link reads with from one of its ends: the source sees outward, the target inward. */
+export function linkPhrase(
+  type: { outward: string; inward: string },
+  link: { sourceItemId: string },
+  fromItemId: string,
+): string {
+  return link.sourceItemId === fromItemId ? type.outward : type.inward;
+}
+
+/** Epic children shown at once on its screen and timeline (Phase 9 D6, D14). */
+export const CHILD_PAGE = 100;
+
+/**
+ * An epic's progress (6.2, Phase 9 D5) over its visible standard children: done by status category,
+ * estimates in the project's unit with missing ones counted apart.
+ */
+export type Progress = {
+  items: number;
+  done: number;
+  estimate: number;
+  doneEstimate: number;
+  unestimated: number;
+};
+
+export const NO_PROGRESS: Progress = { items: 0, done: 0, estimate: 0, doneEstimate: 0, unestimated: 0 };
+
+/** A share as a whole percent, rounded down so 99.6% never reads as done. */
+export function percentOf(part: number, whole: number): number {
+  return whole <= 0 ? 0 : Math.floor((part / whole) * 100);
+}
+
+/** Progress in words, for screen readers and as the bar's label (6.2). */
+export function describeProgress(progress: Progress, unit: "points" | "hours"): string {
+  if (progress.items === 0) return "No items yet";
+  const items = `${progress.done} of ${progress.items} ${progress.items === 1 ? "item" : "items"} done`;
+  if (progress.estimate === 0 && progress.unestimated === progress.items) return `${items}, none estimated`;
+  const amount = (value: number) => String(Math.round(value * 100) / 100);
+  const estimate = `${amount(progress.doneEstimate)} of ${amount(progress.estimate)} ${unit === "hours" ? "hours" : "points"} done`;
+  const missing = progress.unestimated > 0 ? `, ${progress.unestimated} not estimated` : "";
+  return `${items}; ${estimate}${missing}`;
 }
 
 /** Type changes stay within a level (D9). */
@@ -198,6 +286,7 @@ export const EDITABLE_FIELDS = [
   "priority",
   "assignee",
   "labels",
+  "startDate",
   "dueDate",
   "estimate",
 ] as const;
@@ -207,6 +296,7 @@ export type EditableField = (typeof EDITABLE_FIELDS)[number];
  * What history records, besides the editable fields (D20). Phase 6 adds status and resolution;
  * `status-moved` is a move made by a published workflow change rather than a transition (C1).
  * Phase 8 adds the estimate (an editable field) and the sprint (D2), so reports can be rebuilt (C4).
+ * Phase 9 adds the start date (editable), the epic as `parent` and links, both by item ID (D12).
  */
 export const HISTORY_FIELDS = [
   ...EDITABLE_FIELDS,
@@ -216,6 +306,8 @@ export const HISTORY_FIELDS = [
   "status-moved",
   "resolution",
   "sprint",
+  "parent",
+  "link",
 ] as const;
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
 

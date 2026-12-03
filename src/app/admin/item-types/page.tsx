@@ -32,7 +32,7 @@ export default async function ItemTypesPage() {
     <Page title="Item types" sidebar="admin">
       <Notice kind="info">
         Projects choose which of these types they use. A type can be renamed but not removed, and
-        whether it is a subtask type can&apos;t change.
+        whether it is an epic, item or subtask type can&apos;t change.
       </Notice>
       <List label="Item types">
         {types.map((type) => (
@@ -44,6 +44,7 @@ export default async function ItemTypesPage() {
                 <TypeIcon icon={type.icon} name={type.name} decorative />
                 {type.name}
                 {type.level === "subtask" && <Badge kind="info">Subtask type</Badge>}
+                {type.level === "epic" && <Badge kind="info">Epic type</Badge>}
                 {type.builtIn && <Badge>Built in</Badge>}
               </p>
               <Field
@@ -68,6 +69,7 @@ export default async function ItemTypesPage() {
           <IconChoice selected="task" />
           <Select label="Kind" name="level" defaultValue="standard">
             <option value="standard">An item</option>
+            <option value="epic">An epic, which groups items</option>
             <option value="subtask">A subtask, which belongs to an item</option>
           </Select>
         </ActionForm>

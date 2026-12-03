@@ -83,11 +83,11 @@ export async function planItems(
           const project = authorized[0].project;
           if (authorized.some((entry) => entry.project.id !== project.id)) throw new AppError("validation_failed");
           const types = await tx
-            .select({ id: workItems.id, builtIn: itemTypes.builtIn, level: itemTypes.level })
+            .select({ id: workItems.id, level: itemTypes.level })
             .from(workItems)
             .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
             .where(inArray(workItems.id, ids));
-          if (types.some((type) => type.builtIn === "epic")) throw new AppError("validation_failed");
+          if (types.some((type) => type.level === "epic")) throw new AppError("validation_failed");
 
           if (project.template !== "scrum") {
             // A Kanban backlog ranks its items; it has no sprints (D17).

@@ -3,16 +3,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { dismissAccessRequestAction, grantAccessRequestAction } from "@/app/items/actions";
+import {
+  addChildToEpicAction,
+  dismissAccessRequestAction,
+  grantAccessRequestAction,
+} from "@/app/items/actions";
 import { ActionForm } from "@/components/action-form";
 import { DateText } from "@/components/dates";
-import { Badge, LinkButton, List, Section } from "@/components/fields";
+import { Badge, Field, LinkButton, List, Section } from "@/components/fields";
 import {
   AssigneeField,
   ChoiceField,
   DescriptionField,
   Detail,
   DueDateField,
+  EpicField,
   EstimateField,
   LabelsField,
   PriorityShown,
@@ -21,7 +26,9 @@ import {
   TypeShown,
 } from "@/components/item-fields";
 import { TypeIcon } from "@/components/item-icons";
+import { ProgressBar } from "@/components/epic-chip";
 import { ItemHistory } from "@/components/item-history";
+import { ItemLinks } from "@/components/item-links";
 import { LiveRefresh } from "@/components/live-refresh";
 import { RestrictionEditor } from "@/components/restriction-editor";
 import { Page } from "@/components/signed-in-page";
@@ -38,14 +45,22 @@ export const metadata: Metadata = { title: "Item" };
  * missing number and a restricted item all give the same "not found" screen. Kept current by the
  * item's live stream (D17, D19).
  */
-export default async function ItemPage({ params }: { params: Promise<{ key: string }> }) {
+export default async function ItemPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ key: string }>;
+  searchParams: Promise<{ children?: string | string[] }>;
+}) {
   const { actor, account } = await requirePageAccount();
   const raw = decodeURIComponent((await params).key);
   const key = parseItemKey(raw);
   if (!key) notFound();
   const canonical = formatItemKey(key.projectKey, key.number);
   if (raw !== canonical) redirect(`/items/${canonical}`);
-  const { item, history, restriction } = await loadItemPage(actor, key);
+  const asked = (await searchParams).children;
+  const children = typeof asked === "string" && /^\d{1,4}$/.test(asked) ? Number(asked) : undefined;
+  const { item, links, history, restriction } = await loadItemPage(actor, key, { children });
   const may = new Set(item.permissions);
   const mayEdit = may.has("items.edit");
 
@@ -114,7 +129,61 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
             mayEdit={mayEdit}
           />
 
-          {item.level === "standard" && (
+          {item.children && (
+            <Section title="Child items">
+              <ProgressBar progress={item.children.progress} unit={item.estimateUnit} words="beside" />
+              {item.children.rows.length === 0 ? (
+                <p className="mt-2 text-sm text-muted">No child items.</p>
+              ) : (
+                <List label="Child items">
+                  {item.children.rows.map((child) => (
+                    <li key={child.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                      <TypeIcon icon={child.typeIcon} name={child.typeName} />
+                      <Link href={`/items/${child.key}`} className="text-link">
+                        {child.key}
+                      </Link>
+                      <span className="min-w-0 flex-1 break-words">{child.summary}</span>
+                      <StatusLozenge name={child.statusName} category={child.statusCategory} />
+                      <span className="text-muted">{child.assigneeName ?? "Unassigned"}</span>
+                    </li>
+                  ))}
+                </List>
+              )}
+              {item.children.total > item.children.rows.length && (
+                <p className="mt-2 text-sm">
+                  Showing {item.children.rows.length} of {item.children.total}.{" "}
+                  <Link
+                    href={`/items/${item.key}?children=${item.children.limit + 100}`}
+                    className="text-link"
+                    scroll={false}
+                  >
+                    Show more
+                  </Link>
+                </p>
+              )}
+              {may.has("items.create") && (
+                <LinkButton
+                  className="mt-3"
+                  href={`/projects/${item.project.key}/items/new?parent=${item.key}`}
+                >
+                  <Plus aria-hidden size={16} />
+                  Create child item
+                </LinkButton>
+              )}
+              <ActionForm action={addChildToEpicAction} submit="Add to epic" kind="secondary">
+                <input type="hidden" name="epicId" value={item.id} />
+                <Field
+                  label="Add an existing item"
+                  name="childKey"
+                  maxLength={30}
+                  placeholder={`${item.project.key}-1`}
+                  hint="The key of a story, task or bug in this project."
+                />
+              </ActionForm>
+            </Section>
+          )}
+
+          {(item.level === "standard" || (item.level === "epic" && item.subtasks.length > 0)) && (
             <Section title="Subtasks">
               {item.subtasks.length === 0 ? (
                 <p className="text-sm text-muted">No subtasks.</p>
@@ -133,7 +202,7 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
                   ))}
                 </List>
               )}
-              {may.has("items.create") && (
+              {item.level === "standard" && may.has("items.create") && (
                 <LinkButton
                   className="mt-3"
                   href={`/projects/${item.project.key}/items/new?parent=${item.key}`}
@@ -171,6 +240,8 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
               </List>
             </Section>
           )}
+
+          <ItemLinks itemId={item.id} links={links.links} types={links.types} mayEdit={links.mayEdit} />
 
           <Section title="History">
             <ItemHistory entries={history} />
@@ -232,6 +303,23 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
               itemId={item.id}
               projectId={item.project.id}
               value={item.labels}
+              mayEdit={mayEdit}
+            />
+            {item.level !== "epic" && (
+              <EpicField
+                key={`epic-${item.epic?.id ?? "none"}`}
+                itemId={item.id}
+                value={item.epic}
+                choices={item.epics}
+                mayChoose={mayEdit && item.level === "standard"}
+                inherited={item.level === "subtask"}
+              />
+            )}
+            <DueDateField
+              field="startDate"
+              itemId={item.id}
+              value={item.startDate}
+              shown={<DateText value={item.startDate} />}
               mayEdit={mayEdit}
             />
             <DueDateField

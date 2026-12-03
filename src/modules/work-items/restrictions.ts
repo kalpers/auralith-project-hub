@@ -23,6 +23,7 @@ import { announceItemChange } from "@/modules/live-updates/live-events";
 
 import { writeHistory } from "./history";
 import { formatItemKey, MAX_RESTRICTION_MEMBERS } from "./item-rules";
+import { announceLinkedItems } from "./links";
 
 export type RestrictionMembers = { userIds: string[]; groupIds: string[] };
 
@@ -246,6 +247,7 @@ export async function setItemRestriction(
       parentId: item.parentId,
       change: "restricted",
     });
+    await announceLinkedItems(tx, item.id);
   });
 }
 
@@ -329,6 +331,7 @@ export async function removeRestrictionAsAdmin(
       parentId: item.parentId,
       change: "restricted",
     });
+    await announceLinkedItems(tx, item.id);
   });
 }
 

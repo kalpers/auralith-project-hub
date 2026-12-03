@@ -13,28 +13,39 @@ import { Checkbox, Field, Select } from "./fields";
 import { PersonPicker, type PickedPerson } from "./person-picker";
 
 type Option = { id: string; name: string };
+type TypeOption = Option & { level?: string };
+type EpicOption = { id: string; key: string; summary: string; done: boolean };
 
-/** Create an item or a subtask (2.1 to 2.5, D8, D16, D23). */
+/**
+ * Create an item, a subtask, or an epic's child (2.1 to 2.5, D8, D16, D23; Phase 9 D6). A new
+ * story, task or bug can join an epic; an epic can't.
+ */
 export function CreateItemForm({
   projectId,
   parentId,
+  parentLevel = null,
   requestKey,
   types,
   priorities,
   mayAssign,
   mayRestrict,
   estimateUnit,
+  epics = [],
 }: {
   projectId: string;
   parentId: string | null;
+  parentLevel?: "epic" | "standard" | null;
   /** New for each form shown, so a retried submit makes one item (D16). */
   requestKey: string;
-  types: Option[];
+  types: TypeOption[];
   priorities: Option[];
   mayAssign: boolean;
   mayRestrict: boolean;
   estimateUnit: "points" | "hours";
+  epics?: EpicOption[];
 }) {
+  const [typeId, setTypeId] = useState(types[0]?.id ?? "");
+  const choosesEpic = !parentId && epics.length > 0 && types.find((type) => type.id === typeId)?.level !== "epic";
   const [description, setDescription] = useState<JSONContent | null>(null);
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [restrict, setRestrict] = useState(false);
@@ -42,11 +53,11 @@ export function CreateItemForm({
   const medium = priorities.find((priority) => priority.name === DEFAULT_PRIORITY) ?? priorities[0];
 
   return (
-    <ActionForm action={createItemAction} submit={parentId ? "Create subtask" : "Create item"}>
+    <ActionForm action={createItemAction} submit={parentLevel === "standard" ? "Create subtask" : "Create item"}>
       <input type="hidden" name="projectId" value={projectId} />
       <input type="hidden" name="requestKey" value={requestKey} />
       {parentId && <input type="hidden" name="parentId" value={parentId} />}
-      <Select label="Type" name="itemTypeId" defaultValue={types[0]?.id}>
+      <Select label="Type" name="itemTypeId" value={typeId} onChange={(event) => setTypeId(event.target.value)}>
         {types.map((type) => (
           <option key={type.id} value={type.id}>
             {type.name}
@@ -71,6 +82,17 @@ export function CreateItemForm({
           value={description && !isEmptyDoc(description) ? JSON.stringify(description) : ""}
         />
       </div>
+      {choosesEpic && (
+        <Select label="Epic (optional)" name="epicId" defaultValue="">
+          <option value="">No epic</option>
+          {epics.map((epic) => (
+            <option key={epic.id} value={epic.id}>
+              {epic.key}: {epic.summary}
+              {epic.done ? " (done)" : ""}
+            </option>
+          ))}
+        </Select>
+      )}
       <Select label="Priority" name="priorityId" defaultValue={medium?.id}>
         {priorities.map((priority) => (
           <option key={priority.id} value={priority.id}>
@@ -108,6 +130,7 @@ export function CreateItemForm({
         required={false}
         hint="Separate labels with spaces or commas."
       />
+      <Field label="Start date (optional)" name="startDate" type="date" required={false} />
       <Field label="Due date (optional)" name="dueDate" type="date" required={false} />
       <Field
         label={`Estimate in ${estimateUnit === "hours" ? "hours" : "story points"} (optional)`}

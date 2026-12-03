@@ -221,7 +221,7 @@ export async function createBacklogItemAction(input: {
 export async function getBacklogRowAction(input: {
   projectKey: string;
   itemId: string;
-  view: { filter?: string; q?: string; rows?: string };
+  view: { filter?: string; q?: string; rows?: string; epic?: string };
 }) {
   return runCall((actor) =>
     getBacklogRow(getDatabase(), actor, {
@@ -231,6 +231,7 @@ export async function getBacklogRowAction(input: {
         filter: z.string().max(100).optional().parse(input.view.filter),
         q: z.string().max(100).optional().parse(input.view.q),
         rows: z.string().max(5).optional().parse(input.view.rows),
+        epic: z.string().max(12).optional().parse(input.view.epic),
       }),
     }),
   );

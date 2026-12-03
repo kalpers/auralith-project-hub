@@ -27,11 +27,13 @@ export const MAX_CARDS_PER_COLUMN = 1000;
 export const RECENT_HOURS = 24;
 export const RANK_REBALANCE_BATCH = 500;
 
-export const SWIMLANES = ["none", "assignee", "priority"] as const;
+/** Epic lanes came with epics as parents (Phase 7 C2, Phase 9 D18). */
+export const SWIMLANES = ["none", "assignee", "epic", "priority"] as const;
 export type Swimlane = (typeof SWIMLANES)[number];
 export const SWIMLANE_LABELS: Record<Swimlane, string> = {
   none: "None",
   assignee: "Assignee",
+  epic: "Epic",
   priority: "Priority",
 };
 export const QUICK_FILTERS = ["mine", "recent"] as const;

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   date,
   index,
@@ -18,6 +19,9 @@ import {
 import {
   ACCESS_REQUEST_STATES,
   BUILT_IN_KEYS,
+  BUILT_IN_LINK_KEYS,
+  MAX_LINK_PHRASE,
+  type BuiltInLinkType,
   HISTORY_FIELDS,
   ITEM_ICONS,
   ITEM_LEVELS,
@@ -127,7 +131,10 @@ export const workItems = pgTable(
     reporterUserId: uuid("reporter_user_id")
       .notNull()
       .references(() => users.id),
+    /** A subtask's standard item, or a standard item's epic (6.1, Phase 9 D1). Same project. */
     parentId: uuid("parent_id").references((): AnyPgColumn => workItems.id),
+    /** Where the item's timeline bar starts (6.3, Phase 9 C1). On or before the due date. */
+    startDate: date("start_date", { mode: "string" }),
     dueDate: date("due_date", { mode: "string" }),
     /** Written only by the transition command and the status move job (Phase 6 C1). */
     statusId: uuid("status_id")
@@ -176,6 +183,70 @@ export const workItems = pgTable(
       sql`(${table.description} is null) = (${table.descriptionSchema} is null)`,
     ),
     check("work_items_parent_check", sql`${table.parentId} <> ${table.id}`),
+    check(
+      "work_items_dates_check",
+      sql`${table.startDate} is null or ${table.dueDate} is null or ${table.startDate} <= ${table.dueDate}`,
+    ),
+  ],
+);
+
+/** Kinds of link between items, per organization (2.6, Phase 9 D7). Edited from Phase 20 (16.2). */
+export const linkTypes = pgTable(
+  "link_types",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    builtIn: text("built_in").$type<BuiltInLinkType>(),
+    name: text("name").notNull(),
+    /** How the source reads it ("blocks"), and the target ("is blocked by"). */
+    outward: text("outward").notNull(),
+    inward: text("inward").notNull(),
+    /** The same both ways, such as "relates to": stored with the smaller item ID first (D8). */
+    symmetric: boolean("symmetric").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("link_types_name_unique").on(table.organizationId, sql`lower(${table.name})`),
+    uniqueIndex("link_types_built_in_unique").on(table.organizationId, table.builtIn),
+    check("link_types_built_in_check", sql`${table.builtIn} in (${list(BUILT_IN_LINK_KEYS)})`),
+    check(
+      "link_types_text_check",
+      sql`length(trim(${table.name})) > 0 and length(${table.name}) <= ${sql.raw(String(MAX_LINK_PHRASE))}
+        and length(trim(${table.outward})) > 0 and length(${table.outward}) <= ${sql.raw(String(MAX_LINK_PHRASE))}
+        and length(trim(${table.inward})) > 0 and length(${table.inward}) <= ${sql.raw(String(MAX_LINK_PHRASE))}`,
+    ),
+  ],
+);
+
+/** A link between two items, read from both ends (2.6, Phase 9 D8). May cross projects. */
+export const workItemLinks = pgTable(
+  "work_item_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    linkTypeId: uuid("link_type_id")
+      .notNull()
+      .references(() => linkTypes.id),
+    sourceItemId: uuid("source_item_id")
+      .notNull()
+      .references(() => workItems.id),
+    targetItemId: uuid("target_item_id")
+      .notNull()
+      .references(() => workItems.id),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("work_item_links_unique").on(table.linkTypeId, table.sourceItemId, table.targetItemId),
+    index("work_item_links_source_index").on(table.sourceItemId),
+    index("work_item_links_target_index").on(table.targetItemId),
+    check("work_item_links_self_check", sql`${table.sourceItemId} <> ${table.targetItemId}`),
   ],
 );
 

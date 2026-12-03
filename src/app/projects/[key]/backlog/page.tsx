@@ -21,7 +21,12 @@ export default async function BacklogPage({
   searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ filter?: string | string[]; q?: string | string[]; rows?: string | string[] }>;
+  searchParams: Promise<{
+    filter?: string | string[];
+    q?: string | string[];
+    rows?: string | string[];
+    epic?: string | string[];
+  }>;
 }) {
   const { actor } = await requirePageAccount();
   const key = pageKey((await params).key);
