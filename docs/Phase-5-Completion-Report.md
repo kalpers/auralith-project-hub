@@ -1,6 +1,6 @@
 # Phase 5 Completion Report
 
-**Status: ready for owner review, 2026-12-02. Not committed; CI not run.**
+**Status: accepted by the owner, 2026-12-03. Committed as `57b2845`; CI passed.**
 
 ## Summary
 
@@ -79,7 +79,7 @@ Reviewed and applied with `npm run db:migrate` to the development database, whic
 | Atlassian names, icons, colors or copy | None in the changed and new files outside `docs/`. Type icons are Lucide icons in our theme colors |
 | Licenses | The 8 Tiptap packages and the 46 packages they bring are MIT |
 | Secrets | None in the changed and new files |
-| CI | Not run; it runs when the owner pushes |
+| CI | Passed on GitHub Actions for `57b2845` |
 
 ## Tests executed
 
