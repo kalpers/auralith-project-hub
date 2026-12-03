@@ -12,13 +12,25 @@ import * as requestsModule from "@/modules/work-items/access-requests";
 import * as typesModule from "@/modules/work-items/item-types";
 import * as restrictionsModule from "@/modules/work-items/restrictions";
 import * as itemsModule from "@/modules/work-items/work-items";
+import * as workflowsModule from "@/modules/workflows/workflows";
+import * as transitionModule from "@/workflows/transition-item";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
 import { createTestItem } from "../../helpers/items";
 import { createGroupRow, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
 
+/** A move from a status the item isn't in, so an allowed call is refused as stale and moves nothing. */
+const staleMove = (itemId: string) => (actor: Actor | null) =>
+  transitionModule.transitionItem(db(), actor, {
+    itemId,
+    shownStatusId: randomUUID(),
+    toStatusId: randomUUID(),
+    resolutionId: null,
+    requestKey: randomUUID(),
+  });
+
 /**
- * Phase 5's permission matrix: every work item operation, for Phase 4's actors plus a member outside
+ * Phase 5's permission matrix, with Phase 6's workflow operations: every work item operation, for Phase 4's actors plus a member outside
  * a restriction (Phase 5 Tests). "allowed" means authorization passed; the arguments are chosen so an
  * allowed call changes little or fails afterwards with a conflict or a validation error.
  */
@@ -233,6 +245,27 @@ const operations: Record<string, Operation> = {
     rule: administer,
     run: (actor) => typesModule.getProjectItemTypes(db(), actor, projectId),
   },
+  transitionItem: { rule: members, run: (actor) => staleMove(itemId)(actor) },
+  getWorkflow: { rule: browse, run: (actor) => workflowsModule.getWorkflow(db(), actor, { projectKey }) },
+  // Version 0 never matches, so an allowed call is a conflict and changes nothing.
+  saveWorkflowDraft: {
+    rule: administer,
+    run: (actor) =>
+      workflowsModule.saveWorkflowDraft(db(), actor, { projectId, expectedVersion: 0, draft: {} }),
+  },
+  discardWorkflowDraft: {
+    rule: administer,
+    run: (actor) => workflowsModule.discardWorkflowDraft(db(), actor, { projectId, expectedVersion: 0 }),
+  },
+  publishWorkflow: {
+    rule: administer,
+    run: (actor) =>
+      workflowsModule.publishWorkflow(db(), actor, { projectId, expectedVersion: 0, definition: {}, moves: {} }),
+  },
+  restartStatusMove: {
+    rule: administer,
+    run: (actor) => workflowsModule.restartStatusMove(db(), actor, { projectId, expectedVersion: 0 }),
+  },
   setProjectItemTypes: {
     rule: administer,
     // No standard type, so an allowed call is refused as invalid.
@@ -293,6 +326,7 @@ const restrictedOperations: Record<string, Operation> = {
     rule: restricted,
     run: (actor) => openLiveTopic(db(), actor, { itemId: restrictedId }),
   },
+  transitionItem: { rule: restricted, run: (actor) => staleMove(restrictedId)(actor) },
 };
 
 function expected(person: Who, rule: Rule): Result {
@@ -400,7 +434,12 @@ afterAll(() => setRequireTwoStep(false));
 
 // Helpers for other commands inside a transaction, never called with a request's actor.
 const notProtected = [
+  "applyStarterWorkflow",
   "applyTemplateTypes",
+  "initialStatusId",
+  "listResolutions",
+  "loadWorkflow",
+  "TransitionRefusedError",
   "checkRestrictionMembers",
   "closeAnsweredRequests",
   "typeOrder",
@@ -408,7 +447,14 @@ const notProtected = [
 ];
 
 it("covers every exported operation", () => {
-  const exported = [itemsModule, restrictionsModule, requestsModule, typesModule].flatMap((module) =>
+  const exported = [
+    itemsModule,
+    restrictionsModule,
+    requestsModule,
+    typesModule,
+    workflowsModule,
+    transitionModule,
+  ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
       .map(([name]) => name),
@@ -486,6 +532,7 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
     findAssignees: (actor, id) =>
       itemsModule.findAssignees(db(), actor, { projectId, itemId: id, query: "te" }),
     live: (actor, id) => openLiveTopic(db(), actor, { itemId: id }),
+    transitionItem: (actor, id) => staleMove(id)(actor),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(

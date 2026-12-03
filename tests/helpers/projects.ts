@@ -22,6 +22,7 @@ import {
   type ProjectRole,
 } from "../../src/modules/permissions/project-permissions";
 import { TEMPLATE_TYPES, type BuiltInType } from "../../src/modules/work-items/item-rules";
+import { applyStarterWorkflow } from "../../src/modules/workflows/workflows";
 import { getTestOrganizationId } from "./organization";
 
 type UserRef = { id: string };
@@ -102,6 +103,7 @@ export async function createProjectRow(
   await getDatabase()
     .insert(projectItemTypes)
     .values(types.map((type) => ({ projectId: project.id, itemTypeId: type.id })));
+  await getDatabase().transaction((tx) => applyStarterWorkflow(tx, project));
   return project;
 }
 

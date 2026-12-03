@@ -18,6 +18,7 @@ import { getSbu, listSbuMembers, listSbus, reviewSbuAccess } from "@/modules/sbu
 import { listProjectAccessRequests } from "@/modules/work-items/access-requests";
 import { LIST_SORTS, parseItemKey, type ListSort } from "@/modules/work-items/item-rules";
 import { getProjectItemTypes, listItemTypes } from "@/modules/work-items/item-types";
+import { getWorkflow } from "@/modules/workflows/workflows";
 import { getItemRestriction, listRestrictedItems } from "@/modules/work-items/restrictions";
 import {
   getCreateItemOptions,
@@ -198,3 +199,6 @@ export const loadAccessRequestsPage = (actor: Actor, key: string) =>
 
 export const loadItemTypesPage = (actor: Actor) =>
   loadForPage(() => listItemTypes(getDatabase(), actor));
+
+export const loadWorkflowPage = (actor: Actor, key: string) =>
+  loadForPage(() => getWorkflow(getDatabase(), actor, { projectKey: key }));

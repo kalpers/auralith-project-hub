@@ -50,6 +50,34 @@
       "when": 1796246039764,
       "tag": "0006_work_item_triggers_and_seeds",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796305021790,
+      "tag": "0007_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796305031381,
+      "tag": "0008_workflow_seeds_and_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796305054377,
+      "tag": "0009_work_item_status_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796306928156,
+      "tag": "0010_workflow_job_reference",
+      "breakpoints": true
     }
   ]
 }

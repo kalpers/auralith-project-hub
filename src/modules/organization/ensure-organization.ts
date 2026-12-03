@@ -1,12 +1,13 @@
 import type { Database } from "@/db";
-import { itemTypes, organizations, priorities } from "@/db/schema";
+import { itemTypes, organizations, priorities, resolutions } from "@/db/schema";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { BUILT_IN_TYPES, DEFAULT_PRIORITIES } from "@/modules/work-items/item-rules";
+import { DEFAULT_RESOLUTIONS } from "@/modules/workflows/workflow-rules";
 
 /**
  * Creates the installation's one organization if it doesn't exist, with the built-in item types and
- * priorities (Phase 5 D1, C4). Returns whether it did so.
+ * priorities (Phase 5 D1, C4) and resolutions (Phase 6 C5). Returns whether it did so.
  */
 export async function ensureOrganization(database: Database): Promise<{ created: boolean }> {
   return withTransaction(database, async (tx) => {
@@ -23,6 +24,13 @@ export async function ensureOrganization(database: Database): Promise<{ created:
       .values(BUILT_IN_TYPES.map((type) => ({ organizationId: created.id, ...type })));
     await tx.insert(priorities).values(
       DEFAULT_PRIORITIES.map((name, index) => ({
+        organizationId: created.id,
+        name,
+        rank: index + 1,
+      })),
+    );
+    await tx.insert(resolutions).values(
+      DEFAULT_RESOLUTIONS.map((name, index) => ({
         organizationId: created.id,
         name,
         rank: index + 1,

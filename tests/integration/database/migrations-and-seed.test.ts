@@ -6,6 +6,7 @@ import type { Database } from "@/db";
 import * as schema from "@/db/schema";
 import { ensureOrganization } from "@/modules/organization/ensure-organization";
 import { BUILT_IN_TYPES, DEFAULT_PRIORITIES } from "@/modules/work-items/item-rules";
+import { DEFAULT_RESOLUTIONS } from "@/modules/workflows/workflow-rules";
 
 import { migrateTestDatabase, prepareTestDatabase, siblingTestDatabase } from "../../helpers/test-database";
 
@@ -55,6 +56,7 @@ it("applies migrations to an empty database, and nothing the second time", async
     "project_role_grants",
     "project_role_permissions",
     "projects",
+    "resolutions",
     "sbu_memberships",
     "sbus",
     "two_step_credentials",
@@ -66,6 +68,10 @@ it("applies migrations to an empty database, and nothing the second time", async
     "work_item_restriction_members",
     "work_item_restrictions",
     "work_items",
+    "workflow_statuses",
+    "workflow_transitions",
+    "workflow_versions",
+    "workflows",
   ]);
   await migrateTestDatabase(urls.ownerUrl);
   expect(await state()).toEqual(before);
@@ -110,4 +116,13 @@ it("seeds the built-in item types and the priorities with the organization (D1, 
   expect(new Set(priorities.map((priority) => priority.organizationId))).toEqual(
     new Set([organization.id]),
   );
+});
+
+it("seeds the resolutions with the organization, the default first (Phase 6 C5)", async () => {
+  const [organization] = await database.select().from(schema.organizations);
+  const rows = await database
+    .select({ name: schema.resolutions.name, rank: schema.resolutions.rank, organizationId: schema.resolutions.organizationId })
+    .from(schema.resolutions);
+  expect(rows.sort((a, b) => a.rank - b.rank).map((row) => row.name)).toEqual([...DEFAULT_RESOLUTIONS]);
+  expect(new Set(rows.map((row) => row.organizationId))).toEqual(new Set([organization.id]));
 });

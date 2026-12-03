@@ -13,6 +13,7 @@ const person = z.strictObject({ userId: z.uuid() });
 const role = z.enum(PROJECT_ROLES).nullable();
 const codes = z.array(z.enum(PROJECT_PERMISSIONS));
 const ids = z.array(z.uuid()).max(200);
+const count = z.number().int().nonnegative();
 /** Who a restriction lets in, as IDs (Phase 5 D27). */
 const restriction = z.strictObject({ userIds: ids, groupIds: ids });
 
@@ -88,6 +89,22 @@ export const auditEventDefinitions = {
   "items.access-requested": none,
   "items.access-request-dismissed": person,
   "items.access-request-granted": person,
+  // Workflows (Phase 6 D16): counts and IDs only, never status names.
+  "workflows.published": z.strictObject({
+    version: count,
+    statusesAdded: count,
+    statusesChanged: count,
+    statusesRemoved: count,
+    transitionsAdded: count,
+    transitionsRemoved: count,
+    jobId: z.uuid().nullable(),
+  }),
+  "workflows.status-move-finished": z.strictObject({
+    version: count,
+    moved: count,
+    resolutionsChanged: count,
+  }),
+  "workflows.status-move-restarted": z.strictObject({ jobId: z.uuid() }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

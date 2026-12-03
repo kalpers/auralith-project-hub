@@ -17,7 +17,7 @@ export function scramVerifier(password: string, salt = randomBytes(16)): string 
 }
 
 /** Tables the runtime role may read and add to, but never change or remove from (16.3, 9.3). */
-export const APPEND_ONLY_FOR_RUNTIME = ["audit_events", "work_item_history"] as const;
+export const APPEND_ONLY_FOR_RUNTIME = ["audit_events", "work_item_history", "workflow_versions"] as const;
 
 export type RoleSummary = { runtimeRole: string; created: boolean };
 

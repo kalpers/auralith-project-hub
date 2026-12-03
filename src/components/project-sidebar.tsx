@@ -1,11 +1,11 @@
 "use client";
 
-import { LayoutDashboard, ListTodo, Settings } from "lucide-react";
+import { GitBranch, LayoutDashboard, ListTodo, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-/** A project's screens, with the current one marked (Phase 4, Phase 5). */
+/** A project's screens, with the current one marked (Phase 4, Phase 5, Phase 6). */
 export function ProjectSidebar({
   projectKey,
   header,
@@ -24,6 +24,12 @@ export function ProjectSidebar({
       label: "Items",
       Icon: ListTodo,
       current: pathname.startsWith(`${base}/items`) || pathname.startsWith(`/items/${projectKey}-`),
+    },
+    {
+      href: `${base}/workflow`,
+      label: "Workflow",
+      Icon: GitBranch,
+      current: pathname.startsWith(`${base}/workflow`),
     },
     ...(mayAdminister
       ? [

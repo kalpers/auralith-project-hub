@@ -8,7 +8,9 @@ import {
   priorities,
   projectItemTypes,
   projects,
+  resolutions,
   users,
+  workflowStatuses,
   workItemHistory,
   workItemLabels,
   workItemRestrictions,
@@ -32,6 +34,12 @@ import {
   type ProjectPermission,
 } from "@/modules/permissions/project-permissions";
 import { announceItemChange } from "@/modules/live-updates/live-events";
+import {
+  missingFields,
+  transitionLabel,
+  transitionsFrom,
+} from "@/modules/workflows/workflow-rules";
+import { initialStatusId, listResolutions, loadWorkflow } from "@/modules/workflows/workflows";
 
 import {
   CONTENT_SCHEMA,
@@ -84,6 +92,8 @@ const SORTS: Record<ListSort, SQL> = {
   reporter: sql`lower(${reporter.name})`,
   due: sql`${workItems.dueDate}`,
   updated: sql`${workItems.updatedAt}`,
+  // In workflow order (Phase 6 D18).
+  status: sql`${workflowStatuses.position}`,
 };
 
 /** A project's items the reader can view, a page at a time, sorted by one column (D26). */
@@ -120,9 +130,12 @@ export async function listProjectItems(
         reporterName: reporter.name,
         dueDate: workItems.dueDate,
         updatedAt: workItems.updatedAt,
+        statusName: workflowStatuses.name,
+        statusCategory: workflowStatuses.category,
       })
       .from(workItems)
       .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+      .innerJoin(workflowStatuses, eq(workflowStatuses.id, workItems.statusId))
       .innerJoin(priorities, eq(priorities.id, workItems.priorityId))
       .innerJoin(reporter, eq(reporter.id, workItems.reporterUserId))
       .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
@@ -334,6 +347,8 @@ export async function createItem(
             reporterUserId: user.id,
             parentId: parent?.item.id ?? null,
             dueDate,
+            // New items start in the workflow's initial status (Phase 6 D5).
+            statusId: await initialStatusId(tx, project.id),
           })
           .returning();
         await replaceLabels(tx, item.id, labels);
@@ -399,12 +414,14 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
         priorityRank: priorities.rank,
         reporterName: reporter.name,
         assigneeName: assignee.name,
+        resolutionName: resolutions.name,
       })
       .from(workItems)
       .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
       .innerJoin(priorities, eq(priorities.id, workItems.priorityId))
       .innerJoin(reporter, eq(reporter.id, workItems.reporterUserId))
       .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
+      .leftJoin(resolutions, eq(resolutions.id, workItems.resolutionId))
       .where(eq(workItems.id, item.id));
     const labels = (
       await tx
@@ -431,9 +448,12 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
               typeName: itemTypes.name,
               typeIcon: itemTypes.icon,
               assigneeName: assignee.name,
+              statusName: workflowStatuses.name,
+              statusCategory: workflowStatuses.category,
             })
             .from(workItems)
             .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+            .innerJoin(workflowStatuses, eq(workflowStatuses.id, workItems.statusId))
             .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
             .where(and(eq(workItems.parentId, item.id), visible))
             .orderBy(asc(workItems.number))
@@ -444,6 +464,7 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       .from(workItemRestrictions)
       .where(eq(workItemRestrictions.itemId, ownerId));
     const mayEdit = permissions.has("items.edit");
+    const workflow = await statusAndMoves(tx, item, labels, permissions);
     // C6: the person who set the restriction answers requests for it, if they can still edit.
     const answersRequests = mayEdit && restriction?.setByUserId === user.id && level === "standard";
     return {
@@ -463,6 +484,12 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       reporter: { id: item.reporterUserId, name: row.reporterName },
       labels,
       dueDate: item.dueDate,
+      status: workflow.status,
+      resolution: item.resolutionId ? { id: item.resolutionId, name: row.resolutionName ?? "" } : null,
+      moves: workflow.moves,
+      resolutions: workflow.moves.some((move) => move.category === "done")
+        ? await listResolutions(tx, item.organizationId)
+        : [],
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
       parent: parent ? { ...parent, key: formatItemKey(project.key, parent.number) } : null,
@@ -477,6 +504,54 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       accessRequests: answersRequests ? await openRequests(tx, item.id) : [],
     };
   });
+}
+
+/**
+ * An item's status, and the moves its workflow offers this reader (Phase 6 D18): one per target,
+ * none without "transition items", and none whose extra permission they lack. A move needing empty
+ * fields is listed with them, so the screen can say why it isn't available yet.
+ */
+async function statusAndMoves(
+  tx: Transaction,
+  item: ItemRow,
+  labels: string[],
+  permissions: Set<ProjectPermission>,
+) {
+  const { statuses, transitions } = await loadWorkflow(tx, item.projectId);
+  const byId = new Map(statuses.map((status) => [status.id, status]));
+  const current = byId.get(item.statusId)!;
+  const values = {
+    assigneeUserId: item.assigneeUserId,
+    dueDate: item.dueDate,
+    labels,
+    hasDescription: item.description !== null,
+  };
+  const moves = permissions.has("items.transition")
+    ? transitionsFrom(transitions, item.statusId)
+        .filter((t) => !byId.get(t.toStatusId)!.removed)
+        .filter((t) => !t.permission || permissions.has(t.permission))
+        .map((t) => {
+          const to = byId.get(t.toStatusId)!;
+          return {
+            toStatusId: to.id,
+            name: to.name,
+            category: to.category,
+            position: to.position,
+            label: transitionLabel(t.name, to.name),
+            missing: missingFields(t.requiredFields, values),
+          };
+        })
+        .sort((a, b) => a.position - b.position)
+    : [];
+  return {
+    status: {
+      id: current.id,
+      name: current.name,
+      category: current.category,
+      removed: current.removed,
+    },
+    moves,
+  };
 }
 
 /** Open requests for an item from people who still can't see it (D25). */
@@ -552,8 +627,32 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
           ).map((priority) => [priority.id, priority.name]),
         )
       : {};
+    const statusIds = [...idsOf("status"), ...idsOf("status-moved")];
+    const statusNames = statusIds.length
+      ? Object.fromEntries(
+          (
+            await tx
+              .select({ id: workflowStatuses.id, name: workflowStatuses.name })
+              .from(workflowStatuses)
+              .where(inArray(workflowStatuses.id, statusIds))
+          ).map((status) => [status.id, status.name]),
+        )
+      : {};
+    const resolutionIds = idsOf("resolution");
+    const resolutionNames = resolutionIds.length
+      ? Object.fromEntries(
+          (
+            await tx
+              .select({ id: resolutions.id, name: resolutions.name })
+              .from(resolutions)
+              .where(inArray(resolutions.id, resolutionIds))
+          ).map((resolution) => [resolution.id, resolution.name]),
+        )
+      : {};
     const show = (field: string, value: unknown): HistoryValue => {
       if (value === null || value === undefined) return null;
+      if (field === "status" || field === "status-moved") return statusNames[value as string] ?? "";
+      if (field === "resolution") return resolutionNames[value as string] ?? "";
       if (field === "assignee") return people[value as string] ?? "";
       if (field === "type") return typeNames[value as string] ?? "";
       if (field === "priority") return priorityNames[value as string] ?? "";

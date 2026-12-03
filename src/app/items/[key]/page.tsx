@@ -23,6 +23,8 @@ import { ItemHistory } from "@/components/item-history";
 import { LiveRefresh } from "@/components/live-refresh";
 import { RestrictionEditor } from "@/components/restriction-editor";
 import { Page } from "@/components/signed-in-page";
+import { StatusField } from "@/components/status-field";
+import { StatusLozenge } from "@/components/status-lozenge";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadItemPage } from "@/http/page-data";
 import { formatItemKey, parseItemKey } from "@/modules/work-items/item-rules";
@@ -122,6 +124,7 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
                         {subtask.key}
                       </Link>
                       <span className="min-w-0 flex-1 break-words">{subtask.summary}</span>
+                      <StatusLozenge name={subtask.statusName} category={subtask.statusCategory} />
                       <span className="text-muted">{subtask.assigneeName ?? "Unassigned"}</span>
                     </li>
                   ))}
@@ -174,6 +177,25 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
         <aside aria-label="Details" className="min-w-0">
           <h2 className="mb-1 text-lg font-semibold">Details</h2>
           <dl className="divide-y divide-line rounded-lg border border-line px-3">
+            <Detail label="Status">
+              <StatusField
+                key={`status-${item.status.id}`}
+                itemId={item.id}
+                status={item.status}
+                moves={item.moves}
+                resolutions={item.resolutions}
+              />
+              {item.status.removed && (
+                <p className="mt-1 text-xs text-muted">
+                  This status was removed from the workflow. The item is being moved.
+                </p>
+              )}
+            </Detail>
+            {item.resolution && (
+              <Detail label="Resolution">
+                <span className="inline-block pt-1.5">{item.resolution.name}</span>
+              </Detail>
+            )}
             <ChoiceField
               key={`type-${item.type.id}`}
               itemId={item.id}

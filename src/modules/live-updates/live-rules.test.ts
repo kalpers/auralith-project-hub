@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ItemEvent } from "./live-events";
-import { concerns, formatEvent, routeItemEvent, type Topic } from "./live-rules";
+import { concerns, formatEvent, routeItemEvent, routeProjectEvent, type Topic } from "./live-rules";
 
 const project = "00000000-0000-4000-8000-000000000001";
 const other = "00000000-0000-4000-8000-000000000002";
@@ -80,5 +80,23 @@ describe("what a reader is sent (D18, D19)", () => {
 
   it("frames a message as one data line", () => {
     expect(formatEvent({ type: "project.refresh" })).toBe('data: {"type":"project.refresh"}\n\n');
+  });
+});
+
+describe("project events (Phase 6 D17)", () => {
+  const workflow = { projectId: project, change: "workflow" as const };
+
+  it("tells streams on the project to refresh, with no ID, if the reader can still view them", () => {
+    expect(routeProjectEvent(list, workflow, true)).toEqual({
+      message: { type: "project.refresh" },
+      close: false,
+    });
+    expect(routeProjectEvent(screen, workflow, true)?.message).toEqual({ type: "project.refresh" });
+  });
+
+  it("sends nothing to other projects or readers who lost access", () => {
+    expect(routeProjectEvent(list, { ...workflow, projectId: other }, true)).toBeNull();
+    expect(routeProjectEvent(list, workflow, false)).toBeNull();
+    expect(routeProjectEvent(screen, workflow, false)).toBeNull();
   });
 });

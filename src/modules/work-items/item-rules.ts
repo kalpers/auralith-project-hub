@@ -173,8 +173,18 @@ export const EDITABLE_FIELDS = [
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
-/** What history records, besides the editable fields (D20). */
-export const HISTORY_FIELDS = [...EDITABLE_FIELDS, "created", "restriction"] as const;
+/**
+ * What history records, besides the editable fields (D20). Phase 6 adds status and resolution;
+ * `status-moved` is a move made by a published workflow change rather than a transition (C1).
+ */
+export const HISTORY_FIELDS = [
+  ...EDITABLE_FIELDS,
+  "created",
+  "restriction",
+  "status",
+  "status-moved",
+  "resolution",
+] as const;
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
 
 export const ACCESS_REQUEST_STATES = ["open", "dismissed", "granted"] as const;
@@ -190,5 +200,6 @@ export const LIST_SORTS = [
   "reporter",
   "due",
   "updated",
+  "status",
 ] as const;
 export type ListSort = (typeof LIST_SORTS)[number];

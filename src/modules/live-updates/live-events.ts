@@ -21,10 +21,25 @@ export const itemEventSchema = z.strictObject({
 });
 export type ItemEvent = z.infer<typeof itemEventSchema>;
 
+/** A change to a whole project that open screens show, such as a published workflow (Phase 6 D17). */
+export const PROJECT_CHANGES = ["workflow"] as const;
+export const projectEventSchema = z.strictObject({
+  projectId: z.uuid(),
+  change: z.enum(PROJECT_CHANGES),
+});
+export type ProjectEvent = z.infer<typeof projectEventSchema>;
+
 /**
  * Tells open streams an item changed. Called inside the command's transaction: PostgreSQL delivers
  * the notice only when it commits, and never for a rollback (`README.md` 7.4). IDs only.
  */
 export async function announceItemChange(tx: Transaction, event: ItemEvent): Promise<void> {
   await tx.execute(sql`select pg_notify(${ITEM_CHANNEL}, ${JSON.stringify(itemEventSchema.parse(event))})`);
+}
+
+/** Tells a project's open streams it changed, after commit, as `announceItemChange`. IDs only. */
+export async function announceProjectChange(tx: Transaction, event: ProjectEvent): Promise<void> {
+  await tx.execute(
+    sql`select pg_notify(${ITEM_CHANNEL}, ${JSON.stringify(projectEventSchema.parse(event))})`,
+  );
 }

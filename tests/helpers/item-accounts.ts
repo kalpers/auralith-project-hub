@@ -13,14 +13,16 @@ import { hashPassword } from "../../src/modules/auth/password-hash";
 import { ensureOrganization } from "../../src/modules/organization/ensure-organization";
 import { ROLE_DEFAULTS } from "../../src/modules/permissions/project-permissions";
 import { applyTemplateTypes } from "../../src/modules/work-items/item-types";
+import { applyStarterWorkflow } from "../../src/modules/workflows/workflows";
 
 /**
- * Accounts for the work items browser test (Phase 5), made directly in the test database: an SBU
+ * Accounts for the work items and workflows browser tests (Phases 5 and 6), made directly in the test database: an SBU
  * admin and two members of an SBU whose members are members of a Scrum project. Prints the project's
  * key and the SBU's ID. Test database only.
  */
 async function main() {
-  const [adminEmail, firstEmail, secondEmail, password] = process.argv.slice(2);
+  const [adminEmail, firstEmail, secondEmail, password, projectKey = "WORK", sbuName = "Item Desk"] =
+    process.argv.slice(2);
   loadLocalEnv();
   switchToTestDatabase();
   const database = getDatabase();
@@ -41,7 +43,7 @@ async function main() {
   const secondId = await make(secondEmail, "Cara Castillo");
   const [sbu] = await database
     .insert(sbus)
-    .values({ organizationId, name: "Item Desk" })
+    .values({ organizationId, name: sbuName })
     .returning({ id: sbus.id });
   await database.insert(sbuMemberships).values([
     { organizationId, sbuId: sbu.id, userId: adminId, role: "admin" },
@@ -53,7 +55,7 @@ async function main() {
     .values({
       organizationId,
       sbuId: sbu.id,
-      key: "WORK",
+      key: projectKey,
       name: "Field work",
       leadUserId: adminId,
       color: "teal",
@@ -70,9 +72,10 @@ async function main() {
       permission,
     })),
   );
-  await database.transaction((tx) =>
-    applyTemplateTypes(tx, { id: project.id, organizationId, template: "scrum" }),
-  );
+  await database.transaction(async (tx) => {
+    await applyTemplateTypes(tx, { id: project.id, organizationId, template: "scrum" });
+    await applyStarterWorkflow(tx, { id: project.id, organizationId, template: "scrum" });
+  });
   console.log(JSON.stringify({ projectKey: project.key, sbuId: sbu.id }));
   await closeDatabase();
 }

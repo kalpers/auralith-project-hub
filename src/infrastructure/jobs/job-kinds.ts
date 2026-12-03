@@ -1,3 +1,5 @@
+import { statusMoveKinds } from "@/modules/workflows/status-move-job";
+
 import type { JobKinds } from "./job-definitions";
 
 /**
@@ -5,4 +7,4 @@ import type { JobKinds } from "./job-definitions";
  * moves). The runner claims only these, so during an upgrade an older process never fails a job of
  * a kind it doesn't know (Phase 2 D15).
  */
-export const jobKinds: JobKinds = {};
+export const jobKinds: JobKinds = { ...statusMoveKinds };

@@ -50,6 +50,7 @@ function screens(): Record<string, string> {
     "/projects/[key]/settings/item-types": `/projects/${ids.projectKey}/settings/item-types`,
     "/projects/[key]/settings/requests": `/projects/${ids.projectKey}/settings/requests`,
     "/projects/[key]/settings/restricted": `/projects/${ids.projectKey}/settings/restricted`,
+    "/projects/[key]/workflow": `/projects/${ids.projectKey}/workflow`,
     "/reset": "/reset",
     "/reset/complete": "/reset/complete",
     "/sbus": "/sbus",
@@ -128,6 +129,16 @@ for (const mode of ["light", "dark"] as const) {
     await expect(person.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
     await expectAccessible(person, `description editor (${mode})`);
     await snap(person, "item-editor", mode);
+    // The status menu open, and the resolution choice for a move into Done (Phase 6 D18).
+    await person.goto(`/items/${ids.projectKey}-1`);
+    await person.getByRole("button", { name: /^Status: .*Change status$/ }).click();
+    await expect(person.getByRole("button", { name: /^Move to Done/ })).toBeVisible();
+    await expectAccessible(person, `status menu (${mode})`);
+    await snap(person, "item-status-menu", mode);
+    await person.getByRole("button", { name: /^Move to Done/ }).click();
+    await expect(person.getByLabel("Resolution for Done")).toBeVisible();
+    await expectAccessible(person, `resolution choice (${mode})`);
+    await person.getByRole("button", { name: "Cancel" }).click();
     // The person menu open, with its appearance choice and administration links.
     await person.goto("/admin/users");
     await person.getByRole("button", { name: /^Your account, / }).click();
@@ -245,6 +256,7 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     `/items/${ids.projectKey}-999`,
     `/projects/${ids.projectKey}/settings/restricted`,
     `/projects/${ids.projectKey}/settings/requests`,
+    `/projects/${ids.projectKey}/workflow`,
     "/admin/item-types",
     `/sbus/${ids.sbuId}`,
     `/groups/${ids.groupId}`,

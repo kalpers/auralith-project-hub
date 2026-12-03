@@ -18,7 +18,7 @@ export type HistoryEntry = {
   actorName: string;
 };
 
-const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction">, string> = {
+const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "status-moved">, string> = {
   summary: "summary",
   description: "description",
   type: "type",
@@ -26,6 +26,8 @@ const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction">, stri
   assignee: "assignee",
   labels: "labels",
   dueDate: "due date",
+  status: "status",
+  resolution: "resolution",
 };
 
 function shown(field: HistoryField, value: Value): ReactNode {
@@ -47,6 +49,14 @@ function describe(entry: HistoryEntry): ReactNode {
       return entry.to ? "restricted the item" : "removed the restriction";
     case "description":
       return "changed the description";
+    case "status-moved":
+      // Made by the status move after a published workflow change (Phase 6 C1).
+      return (
+        <>
+          moved the item from {shown(entry.field, entry.from)} to {shown(entry.field, entry.to)} by
+          changing the workflow
+        </>
+      );
     default:
       return (
         <>

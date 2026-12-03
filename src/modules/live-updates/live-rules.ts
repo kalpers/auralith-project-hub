@@ -1,4 +1,4 @@
-import type { ItemEvent } from "./live-events";
+import type { ItemEvent, ProjectEvent } from "./live-events";
 
 /** What a stream listens to: a project's list, or one item's screen (D17). */
 export type Topic =
@@ -35,6 +35,15 @@ export function routeItemEvent(topic: Topic, event: ItemEvent, canView: boolean)
   }
   if (event.itemId === topic.itemId) return { message: { type: "access.lost" }, close: true };
   return null;
+}
+
+/**
+ * What a stream gets for a project event (Phase 6 D17): a content-free refresh, only for streams on
+ * that project whose reader can still view what the stream shows. Others are left to the recheck.
+ */
+export function routeProjectEvent(topic: Topic, event: ProjectEvent, canView: boolean): Delivery {
+  if (topic.projectId !== event.projectId || !canView) return null;
+  return { message: { type: "project.refresh" }, close: false };
 }
 
 /** Streams one browser session may hold at once (D19). */

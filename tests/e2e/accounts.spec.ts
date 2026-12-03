@@ -30,6 +30,7 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/projects/[key]/settings/item-types": "signed in",
   "/projects/[key]/settings/requests": "signed in",
   "/projects/[key]/settings/restricted": "signed in",
+  "/projects/[key]/workflow": "signed in",
   "/reset": "public",
   "/reset/complete": "public",
   "/sbus": "signed in",

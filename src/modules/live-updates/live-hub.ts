@@ -9,9 +9,16 @@ import { describeError, logger } from "@/infrastructure/logging/logger";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import type { Actor } from "@/modules/permissions/authorize";
 import { itemAccess, requireItemPermission } from "@/modules/permissions/item-access";
-import { requireProjectPermission } from "@/modules/permissions/project-access";
+import { projectAccess, requireProjectPermission } from "@/modules/permissions/project-access";
 
-import { ACCESS_CHANNEL, ITEM_CHANNEL, itemEventSchema, type ItemEvent } from "./live-events";
+import {
+  ACCESS_CHANNEL,
+  ITEM_CHANNEL,
+  itemEventSchema,
+  projectEventSchema,
+  type ItemEvent,
+  type ProjectEvent,
+} from "./live-events";
 import {
   concerns,
   formatEvent,
@@ -19,6 +26,7 @@ import {
   MAX_STREAMS_PER_SESSION,
   RECHECK_MS,
   routeItemEvent,
+  routeProjectEvent,
   type LiveMessage,
   type Topic,
 } from "./live-rules";
@@ -165,7 +173,10 @@ export class LiveHub {
   async onItemEvent(payload: string): Promise<void> {
     let event: ItemEvent;
     try {
-      event = itemEventSchema.parse(JSON.parse(payload));
+      const parsed: unknown = JSON.parse(payload);
+      const project = projectEventSchema.safeParse(parsed);
+      if (project.success) return await this.onProjectEvent(project.data);
+      event = itemEventSchema.parse(parsed);
     } catch {
       return;
     }
@@ -192,6 +203,35 @@ export class LiveHub {
     }
     for (const [id, stream] of targets) {
       const delivery = routeItemEvent(stream.topic, event, visible.has(stream.userId));
+      if (delivery) this.deliver(id, delivery.message, delivery.close);
+    }
+  }
+
+  /**
+   * Sends a project event to that project's streams whose readers can still view what they show: the
+   * project for a list, the item for an item screen (Phase 6 D17).
+   */
+  async onProjectEvent(event: ProjectEvent): Promise<void> {
+    const targets = [...this.streams].filter(([, stream]) => stream.topic.projectId === event.projectId);
+    if (targets.length === 0) return;
+    const allowed = new Set<string>();
+    try {
+      for (const [id, stream] of targets) {
+        const { topic } = stream;
+        const scope = topic.kind === "item" ? { itemId: topic.itemId } : { projectId: topic.projectId };
+        const [row] = await this.database.execute<{ ok: boolean }>(sql`
+          select exists (
+            select 1 from ${itemOrProjectAccess(stream.userId, scope)} a
+            where a.permission = 'project.browse'
+          ) as ok`);
+        if (row?.ok) allowed.add(id);
+      }
+    } catch (error) {
+      logger.error("Live event check failed", { error: describeError(error) });
+      return;
+    }
+    for (const [id, stream] of targets) {
+      const delivery = routeProjectEvent(stream.topic, event, allowed.has(id));
       if (delivery) this.deliver(id, delivery.message, delivery.close);
     }
   }
@@ -242,6 +282,12 @@ export class LiveHub {
       return false;
     }
   }
+}
+
+/** Item access for an item screen, project access for a list. */
+function itemOrProjectAccess(userId: string, scope: { itemId: string } | { projectId: string }) {
+  if ("itemId" in scope) return itemAccess(userId, scope);
+  return projectAccess(sql`${userId}::uuid`, scope.projectId);
 }
 
 // Stored on globalThis so dev-server reloads keep one hub and one listening connection.

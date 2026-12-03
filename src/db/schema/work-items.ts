@@ -33,6 +33,7 @@ import { groups } from "./groups";
 import { organizations } from "./organizations";
 import { projects } from "./projects";
 import { users } from "./users";
+import { resolutions, workflowStatuses } from "./workflows";
 
 const list = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(", "));
 
@@ -98,7 +99,7 @@ export const priorities = pgTable(
   ],
 );
 
-/** A work item (2.1 to 2.5, `README.md` 4). Status arrives in Phase 6 (C1). */
+/** A work item (2.1 to 2.5, `README.md` 4), in one status of its project's workflow (Phase 6). */
 export const workItems = pgTable(
   "work_items",
   {
@@ -125,6 +126,12 @@ export const workItems = pgTable(
       .references(() => users.id),
     parentId: uuid("parent_id").references((): AnyPgColumn => workItems.id),
     dueDate: date("due_date", { mode: "string" }),
+    /** Written only by the transition command and the status move job (Phase 6 C1). */
+    statusId: uuid("status_id")
+      .notNull()
+      .references(() => workflowStatuses.id),
+    /** Set exactly while the status is in the Done category (3.6, Phase 6 D10). */
+    resolutionId: uuid("resolution_id").references(() => resolutions.id),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -135,6 +142,7 @@ export const workItems = pgTable(
     index("work_items_parent_index").on(table.parentId),
     index("work_items_assignee_index").on(table.assigneeUserId),
     index("work_items_reporter_index").on(table.reporterUserId),
+    index("work_items_project_status_index").on(table.projectId, table.statusId),
     check("work_items_number_check", sql`${table.number} > 0`),
     check(
       "work_items_summary_check",

@@ -7,6 +7,7 @@ import { Empty, LinkButton } from "@/components/fields";
 import { PriorityLabel, TypeIcon } from "@/components/item-icons";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Page } from "@/components/signed-in-page";
+import { StatusLozenge } from "@/components/status-lozenge";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadItemsPage, pageKey, pageSort } from "@/http/page-data";
 import type { ListSort } from "@/modules/work-items/item-rules";
@@ -17,6 +18,7 @@ const COLUMNS: { sort: ListSort; label: string }[] = [
   { sort: "key", label: "Key" },
   { sort: "type", label: "Type" },
   { sort: "summary", label: "Summary" },
+  { sort: "status", label: "Status" },
   { sort: "priority", label: "Priority" },
   { sort: "assignee", label: "Assignee" },
   { sort: "reporter", label: "Reporter" },
@@ -123,6 +125,9 @@ export default async function ItemsPage({
                     <Link href={`/items/${item.key}`} className="break-words hover:text-accent">
                       {item.summary}
                     </Link>
+                  </td>
+                  <td className="px-3 py-2">
+                    <StatusLozenge name={item.statusName} category={item.statusCategory} />
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <PriorityLabel rank={item.priorityRank} name={item.priorityName} />

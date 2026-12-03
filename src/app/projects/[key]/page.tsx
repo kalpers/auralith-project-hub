@@ -6,6 +6,7 @@ import { Empty, LinkButton, List, Section } from "@/components/fields";
 import { TypeIcon } from "@/components/item-icons";
 import { PERMISSION_LABELS, TEMPLATE_LABELS } from "@/components/project-labels";
 import { Page } from "@/components/signed-in-page";
+import { StatusLozenge } from "@/components/status-lozenge";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadProjectPage, pageKey } from "@/http/page-data";
 
@@ -55,6 +56,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ key: s
                   {item.key}
                 </Link>
                 <span className="min-w-0 flex-1 break-words">{item.summary}</span>
+                <StatusLozenge name={item.statusName} category={item.statusCategory} />
                 <span className="text-muted">
                   <DateText value={item.updatedAt} />
                 </span>

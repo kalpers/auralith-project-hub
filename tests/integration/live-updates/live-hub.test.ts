@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getEnv } from "@/config/env";
 import { getDatabase } from "@/db";
-import { userSessions } from "@/db/schema";
+import { projects, userSessions } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import type { Actor } from "@/modules/permissions/authorize";
@@ -16,6 +16,8 @@ import type { LiveMessage } from "@/modules/live-updates/live-rules";
 import { removeSbuMember } from "@/modules/sbus/sbus";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
 import { updateItemField } from "@/modules/work-items/work-items";
+import { getWorkflow, publishWorkflow } from "@/modules/workflows/workflows";
+import { transitionItem } from "@/workflows/transition-item";
 
 import { actorFor, createUser } from "../../helpers/accounts";
 import { createTestItem } from "../../helpers/items";
@@ -225,3 +227,68 @@ describe("closing streams when access ends (12.8, D18)", () => {
     expect(list.messages).toEqual([{ type: "access.lost" }]);
   });
 });
+
+describe("workflows (Phase 6 D17)", () => {
+  it("tells readers of an item that it moved, and nothing to those who can't see it", async () => {
+    const { itemId } = await createTestItem(alice.actor, projectId);
+    const hidden = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await settle();
+    const screen = listen(bob.actor, { kind: "item", projectId, itemId });
+    const list = listen(bob.actor, { kind: "project", projectId });
+    const workflow = await getWorkflow(db(), admin.actor, { projectKey: await keyOf() });
+    const [first, second] = workflow.published.statuses;
+    for (const id of [itemId, hidden.itemId]) {
+      await transitionItem(db(), alice.actor, {
+        itemId: id,
+        shownStatusId: first.id,
+        toStatusId: second.id,
+        resolutionId: null,
+        requestKey: randomUUID(),
+      });
+    }
+    await eventually(() => screen.messages.length > 0 && list.messages.length > 0, "the move");
+    await settle();
+    expect(screen.messages).toEqual([{ type: "item.changed", itemId }]);
+    expect(list.messages).toEqual([{ type: "item.changed", itemId }]);
+  });
+
+  it("tells the project's open screens to refresh when a workflow is published, with no IDs", async () => {
+    const { itemId } = await createTestItem(alice.actor, projectId);
+    const hidden = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    // The creates' own events arrive first.
+    await settle();
+    const bobList = listen(bob.actor, { kind: "project", projectId });
+    const bobScreen = listen(bob.actor, { kind: "item", projectId, itemId });
+    const aliceHidden = listen(alice.actor, { kind: "item", projectId, itemId: hidden.itemId });
+    // Opened before the restriction would close it; here Bob never could see it.
+    const bobHidden = listen(bob.actor, { kind: "item", projectId, itemId: hidden.itemId });
+    const elsewhere = listen(bob.actor, { kind: "project", projectId: randomUUID() });
+
+    const workflow = await getWorkflow(db(), admin.actor, { projectKey: await keyOf() });
+    await publishWorkflow(db(), admin.actor, {
+      projectId,
+      expectedVersion: workflow.version,
+      definition: { ...workflow.published, statuses: workflow.published.statuses.map((s, i) => (i === 0 ? { ...s, name: `${s.name} now` } : s)) },
+      moves: {},
+    });
+    await eventually(
+      () => bobList.messages.length > 0 && bobScreen.messages.length > 0 && aliceHidden.messages.length > 0,
+      "the refresh",
+    );
+    await settle();
+    for (const listener of [bobList, bobScreen, aliceHidden]) {
+      expect(listener.messages).toEqual([{ type: "project.refresh" }]);
+    }
+    expect(bobHidden.messages.filter((m) => m.type === "project.refresh")).toEqual([]);
+    expect(elsewhere.messages).toEqual([]);
+  });
+});
+
+async function keyOf(): Promise<string> {
+  const [row] = await db().select({ key: projects.key }).from(projects).where(eq(projects.id, projectId));
+  return row.key;
+}
