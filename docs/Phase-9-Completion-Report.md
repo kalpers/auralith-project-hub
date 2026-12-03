@@ -1,6 +1,6 @@
 # Phase 9 Completion Report
 
-**Status: awaiting owner review.**
+**Status: accepted by the owner, 2026-12-03. Committed as `fc6f531`; CI passed.**
 
 ## Summary
 
@@ -97,7 +97,7 @@ Reviewed and applied to the development database with `npm run db:migrate`. `pha
 | Atlassian names, icons, colors or copy | None in `src/`. The sidebar icon is Lucide's `CalendarRange` |
 | Rules in `CLAUDE.md` | No `process.env`, Drizzle or `@/db` imports in `src/app` pages or `src/components` |
 | Secrets | None in the changed and new files. The browser spec uses the shared test password, as every spec does |
-| CI | Not run; it runs when you push |
+| CI | Passed on `fc6f531` |
 
 ## Tests executed
 
