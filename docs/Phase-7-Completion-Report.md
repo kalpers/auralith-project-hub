@@ -1,6 +1,6 @@
 # Phase 7 Completion Report
 
-**Status: built, awaiting owner review. Not committed.**
+**Status: accepted by the owner, 2026-12-03. Committed as `06ac0b5`, with the CI fix `70992bd`; CI passed.**
 
 ## Summary
 
@@ -102,7 +102,7 @@ All three were reviewed and applied with `npm run db:migrate` to the development
 | Atlassian names, icons, colors or copy | None in the changed and new files outside `docs/`. The sidebar icon is Lucide's `Columns3` |
 | Package licenses | `@dnd-kit/core`, `@dnd-kit/accessibility`, `@dnd-kit/utilities`: MIT. `tslib`: 0BSD |
 | Secrets | None in the changed and new files |
-| CI | Failed on `06ac0b5`: "an administrator puts two statuses in one column" lost its click on the status question. dnd-kit ignores every click for 50 ms after a drop (so a drop doesn't also click what is under the pointer), and against the production build the test clicked inside that window. I reproduced it locally (2 of 4 production runs). The test now tries the click again until the question closes, and the question now closes when a status is picked. After the fix: 6 of 6 production runs of `boards.spec.ts` and a full production run (46) passed, along with lint, typecheck and build. CI on the fix not yet run |
+| CI | Failed on `06ac0b5`: "an administrator puts two statuses in one column" lost its click on the status question. dnd-kit ignores every click for 50 ms after a drop (so a drop doesn't also click what is under the pointer), and against the production build the test clicked inside that window. I reproduced it locally (2 of 4 production runs). The test now tries the click again until the question closes, and the question now closes when a status is picked. After the fix: 6 of 6 production runs of `boards.spec.ts` and a full production run (46) passed, along with lint, typecheck and build. CI passed on `70992bd` |
 
 ## Tests executed
 
