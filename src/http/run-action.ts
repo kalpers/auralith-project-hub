@@ -44,3 +44,23 @@ export function text(form: FormData, name: string): string {
   const value = form.get(name);
   return typeof value === "string" ? value : "";
 }
+
+export type CallResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
+/**
+ * Runs an action called from a client component, rather than a form: the same origin check and
+ * safe messages as `runAction`, with a typed value.
+ */
+export async function runCall<T>(
+  work: (actor: Actor | null) => Promise<T>,
+  messages: Partial<Record<keyof typeof ERROR_CODES, string>> = {},
+): Promise<CallResult<T>> {
+  let value: T | undefined;
+  const state = await runAction(async (actor) => {
+    value = await work(actor);
+    return { message: "" };
+  }, messages);
+  return state.status === "done"
+    ? { ok: true, value: value as T }
+    : { ok: false, message: state.status === "failed" ? state.message : "" };
+}

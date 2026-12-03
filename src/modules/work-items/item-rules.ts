@@ -1,0 +1,194 @@
+import type { ProjectTemplate } from "@/modules/permissions/project-permissions";
+
+/**
+ * Rules for work items that need no database (Phase 5): types, priorities, keys, labels, subtasks
+ * and per-field conflicts. The schema, commands and screens share them.
+ */
+
+/** Standard items sit in the backlog and on boards; subtasks belong to one of them (2.5, D8). */
+export const ITEM_LEVELS = ["standard", "subtask"] as const;
+export type ItemLevel = (typeof ITEM_LEVELS)[number];
+
+/** Our own icon names, drawn by the item type icon component (D1). */
+export const ITEM_ICONS = [
+  "epic",
+  "story",
+  "task",
+  "bug",
+  "subtask",
+  "idea",
+  "risk",
+  "chore",
+] as const;
+export type ItemIcon = (typeof ITEM_ICONS)[number];
+
+/** The built-in types every organization starts with (2.1, D1). */
+export const BUILT_IN_TYPES = [
+  { builtIn: "epic", name: "Epic", icon: "epic", level: "standard" },
+  { builtIn: "story", name: "Story", icon: "story", level: "standard" },
+  { builtIn: "task", name: "Task", icon: "task", level: "standard" },
+  { builtIn: "bug", name: "Bug", icon: "bug", level: "standard" },
+  { builtIn: "subtask", name: "Subtask", icon: "subtask", level: "subtask" },
+] as const satisfies readonly { builtIn: string; name: string; icon: ItemIcon; level: ItemLevel }[];
+export type BuiltInType = (typeof BUILT_IN_TYPES)[number]["builtIn"];
+export const BUILT_IN_KEYS = BUILT_IN_TYPES.map((type) => type.builtIn);
+
+/** Which built-in types a template turns on (1.3, Phase 4 C3, D2). */
+export const TEMPLATE_TYPES: Record<ProjectTemplate, readonly BuiltInType[]> = {
+  scrum: ["epic", "story", "task", "bug", "subtask"],
+  kanban: ["epic", "story", "task", "bug", "subtask"],
+  basic: ["task", "bug", "subtask"],
+};
+
+/** Seeded priorities, highest first (C4). Editing them comes with 16.2 (Phase 20). */
+export const DEFAULT_PRIORITIES = ["Highest", "High", "Medium", "Low", "Lowest"] as const;
+export const DEFAULT_PRIORITY = "Medium";
+
+export const MAX_SUMMARY = 255;
+export const MAX_TYPE_NAME = 40;
+export const MAX_LABELS = 20;
+export const MAX_LABEL = 50;
+export const MAX_NOTE = 500;
+export const MAX_RESTRICTION_MEMBERS = 100;
+export const PAGE_SIZE = 50;
+
+/** Plain text on one line, without control characters. */
+const ONE_LINE = /^[^\p{C}]*$/u;
+
+/** A summary, trimmed, or null when it isn't one (D5). */
+export function normalizeSummary(input: string): string | null {
+  const summary = input.trim();
+  if (summary.length === 0 || summary.length > MAX_SUMMARY || !ONE_LINE.test(summary)) return null;
+  return summary;
+}
+
+export function normalizeTypeName(input: string): string | null {
+  const name = input.trim();
+  if (name.length === 0 || name.length > MAX_TYPE_NAME || !ONE_LINE.test(name)) return null;
+  return name;
+}
+
+const LABEL = /^[\p{L}\p{N}._-]{1,50}$/u;
+
+/**
+ * Labels as typed, without repeats (matched without regard to case), or null when one isn't a label
+ * or there are too many (D5).
+ */
+export function normalizeLabels(input: readonly string[]): string[] | null {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const raw of input) {
+    const label = raw.trim();
+    if (label === "") continue;
+    if (!LABEL.test(label)) return null;
+    const folded = label.toLowerCase();
+    if (seen.has(folded)) continue;
+    seen.add(folded);
+    labels.push(label);
+  }
+  return labels.length > MAX_LABELS ? null : labels;
+}
+
+/** Labels typed in one box, separated by spaces or commas. */
+export function splitLabels(input: string): string[] {
+  return input.split(/[\s,]+/).filter(Boolean);
+}
+
+/** A due date as `YYYY-MM-DD`, a real calendar day, or null. */
+export function normalizeDueDate(input: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input)) return null;
+  const date = new Date(`${input}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(input) ? input : null;
+}
+
+export type ItemKey = { projectKey: string; number: number };
+
+/** `WEB-12`, in any case (D4). Null for anything else, which looks the same as a missing item. */
+export function parseItemKey(input: string): ItemKey | null {
+  const match = /^([A-Za-z]{2,10})-([1-9]\d{0,8})$/.exec(input.trim());
+  if (!match) return null;
+  return { projectKey: match[1].toUpperCase(), number: Number(match[2]) };
+}
+
+export function formatItemKey(projectKey: string, number: number): string {
+  return `${projectKey}-${number}`;
+}
+
+/** Whether a new item of this level may have this parent (2.5, D8). */
+export function mayHaveParent(
+  level: ItemLevel,
+  parent: { level: ItemLevel; projectId: string } | null,
+  projectId: string,
+): boolean {
+  if (level === "standard") return parent === null;
+  return parent !== null && parent.level === "standard" && parent.projectId === projectId;
+}
+
+/** Type changes stay within a level (D9). */
+export function mayChangeType(from: ItemLevel, to: ItemLevel): boolean {
+  return from === to;
+}
+
+/** JSON with keys in order, so two values compare the same however they were stored. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Whether the value a browser last showed is still the current one (2.9, D15). Labels compare as
+ * sets, without regard to case or order.
+ */
+export function sameFieldValue(field: EditableField, shown: unknown, current: unknown): boolean {
+  if (field === "labels") {
+    const fold = (list: unknown) =>
+      Array.isArray(list)
+        ? [...new Set(list.map((label) => String(label).toLowerCase()))].sort()
+        : list;
+    return canonicalJson(fold(shown)) === canonicalJson(fold(current));
+  }
+  return canonicalJson(shown ?? null) === canonicalJson(current ?? null);
+}
+
+/** Fields edited one at a time on the item screen (D15). */
+export const EDITABLE_FIELDS = [
+  "summary",
+  "description",
+  "type",
+  "priority",
+  "assignee",
+  "labels",
+  "dueDate",
+] as const;
+export type EditableField = (typeof EDITABLE_FIELDS)[number];
+
+/** What history records, besides the editable fields (D20). */
+export const HISTORY_FIELDS = [...EDITABLE_FIELDS, "created", "restriction"] as const;
+export type HistoryField = (typeof HISTORY_FIELDS)[number];
+
+export const ACCESS_REQUEST_STATES = ["open", "dismissed", "granted"] as const;
+export type AccessRequestState = (typeof ACCESS_REQUEST_STATES)[number];
+
+/** Sortable list columns (D26). */
+export const LIST_SORTS = [
+  "key",
+  "type",
+  "summary",
+  "priority",
+  "assignee",
+  "reporter",
+  "due",
+  "updated",
+] as const;
+export type ListSort = (typeof LIST_SORTS)[number];

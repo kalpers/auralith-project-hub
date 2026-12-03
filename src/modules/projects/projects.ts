@@ -34,6 +34,7 @@ import {
   type StoredPermission,
 } from "@/modules/permissions/project-permissions";
 import { getSbuPermissions, requireSbuPermission } from "@/modules/permissions/sbu-access";
+import { applyTemplateTypes } from "@/modules/work-items/item-types";
 
 type ProjectRow = typeof projects.$inferSelect;
 
@@ -209,6 +210,7 @@ export async function createProject(
       ROLE_DEFAULTS[role].map((permission) => ({ projectId: project.id, role, permission })),
     );
     if (defaults.length > 0) await tx.insert(projectRolePermissions).values(defaults);
+    await applyTemplateTypes(tx, project);
     await writeAuditEvent(tx, {
       ...about(actor!, project),
       event: "projects.created",

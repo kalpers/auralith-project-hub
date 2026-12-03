@@ -1,0 +1,54 @@
+import Link from "next/link";
+
+import { Badge } from "./fields";
+
+const TABS = [
+  { path: "", label: "Details and access" },
+  { path: "/item-types", label: "Item types" },
+  { path: "/restricted", label: "Restricted items" },
+  { path: "/requests", label: "Requests" },
+] as const;
+
+export type SettingsTab = (typeof TABS)[number]["path"];
+
+/** The parts of a project's settings (Phase 5 screens). */
+export function SettingsTabs({
+  projectKey,
+  current,
+  openRequests,
+}: {
+  projectKey: string;
+  current: SettingsTab;
+  openRequests: number;
+}) {
+  return (
+    <nav aria-label="Settings" className="mb-6 border-b border-line">
+      <ul className="flex flex-wrap gap-x-1">
+        {TABS.map((tab) => {
+          const active = tab.path === current;
+          return (
+            <li key={tab.path}>
+              <Link
+                href={`/projects/${projectKey}/settings${tab.path}`}
+                aria-current={active ? "page" : undefined}
+                className={`-mb-px inline-flex min-h-10 items-center gap-1.5 border-b-2 px-3 text-sm ${
+                  active
+                    ? "border-accent font-semibold text-accent"
+                    : "border-transparent text-fg hover:bg-hover"
+                }`}
+              >
+                {tab.label}
+                {tab.path === "/requests" && openRequests > 0 && (
+                  <Badge kind="accent">
+                    {openRequests}
+                    <span className="sr-only"> open</span>
+                  </Badge>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

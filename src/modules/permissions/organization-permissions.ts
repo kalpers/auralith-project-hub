@@ -6,6 +6,7 @@ export const ORGANIZATION_PERMISSIONS = [
   "users.manage",
   "sbus.manage",
   "groups.manage",
+  "item-types.manage",
 ] as const;
 
 export type OrganizationPermission = (typeof ORGANIZATION_PERMISSIONS)[number];

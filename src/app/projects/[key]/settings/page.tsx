@@ -11,6 +11,7 @@ import { Badge, Checkbox, Field, Notice, Section, Select, TextArea } from "@/com
 import { PeopleSearch } from "@/components/people-search";
 import { ColorChoice, LeadChoice } from "@/components/project-fields";
 import { PERMISSION_LABELS, ROLE_LABELS } from "@/components/project-labels";
+import { SettingsTabs } from "@/components/settings-tabs";
 import { Page } from "@/components/signed-in-page";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadProjectSettingsPage, pageKey, pageText } from "@/http/page-data";
@@ -98,6 +99,7 @@ export default async function ProjectSettingsPage({
         },
       }}
     >
+      <SettingsTabs projectKey={project.key} current="" openRequests={project.openRequests} />
       <Section title="Details">
         {project.leadHasAccess === false && (
           <Notice kind="warning">

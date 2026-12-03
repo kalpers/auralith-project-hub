@@ -1,0 +1,85 @@
+import type { ReactNode } from "react";
+
+import type { RichText as Document } from "@/modules/work-items/content";
+import type { HistoryField } from "@/modules/work-items/item-rules";
+
+import { DateText, formatDay } from "./dates";
+import { Empty, List } from "./fields";
+import { RichText } from "./rich-text";
+
+type Value = string | string[] | boolean | Document | null;
+
+export type HistoryEntry = {
+  id: string;
+  field: HistoryField;
+  from: Value;
+  to: Value;
+  occurredAt: Date;
+  actorName: string;
+};
+
+const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction">, string> = {
+  summary: "summary",
+  description: "description",
+  type: "type",
+  priority: "priority",
+  assignee: "assignee",
+  labels: "labels",
+  dueDate: "due date",
+};
+
+function shown(field: HistoryField, value: Value): ReactNode {
+  if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
+    return <span className="text-muted">none</span>;
+  }
+  if (field === "dueDate" && typeof value === "string") return formatDay(value);
+  if (Array.isArray(value)) return value.join(", ");
+  return <q className="break-words">{String(value)}</q>;
+}
+
+/** What happened, in words. Restriction changes never say who is in it (D20). */
+function describe(entry: HistoryEntry): ReactNode {
+  switch (entry.field) {
+    case "created":
+      return "created the item";
+    case "restriction":
+      if (entry.from && entry.to) return "changed who can see the item";
+      return entry.to ? "restricted the item" : "removed the restriction";
+    case "description":
+      return "changed the description";
+    default:
+      return (
+        <>
+          changed the {FIELD_NAMES[entry.field]} from {shown(entry.field, entry.from)} to{" "}
+          {shown(entry.field, entry.to)}
+        </>
+      );
+  }
+}
+
+/** An item's history, newest first, for anyone who can view the item (9.3, D20). */
+export function ItemHistory({ entries }: { entries: HistoryEntry[] }) {
+  if (entries.length === 0) return <Empty>No history yet.</Empty>;
+  return (
+    <List label="History">
+      {entries.map((entry) => (
+        <li key={entry.id} className="px-3 py-2 text-sm">
+          <p>
+            <span className="font-medium">{entry.actorName}</span> {describe(entry)}
+          </p>
+          <p className="text-xs text-muted">
+            <DateText value={entry.occurredAt} time />
+          </p>
+          {entry.field === "description" && entry.from && typeof entry.from === "object" && !Array.isArray(entry.from) && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-link">Earlier description</summary>
+              <div className="mt-1 rounded-md border border-line px-3 py-1">
+                <RichText doc={entry.from} names={{}} unknownName="someone" label="Earlier description" />
+              </div>
+            </details>
+          )}
+        </li>
+      ))}
+    </List>
+  );
+}

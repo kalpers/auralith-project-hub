@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { getEnv } from "@/config/env";
+import { getDatabase } from "@/db";
+import { userSessions } from "@/db/schema";
+import { AppError } from "@/infrastructure/errors/app-error";
+import { withTransaction } from "@/infrastructure/transactions/with-transaction";
+import type { Actor } from "@/modules/permissions/authorize";
+import { announceItemChange } from "@/modules/live-updates/live-events";
+import { LiveHub, openLiveTopic, type LiveStream } from "@/modules/live-updates/live-hub";
+import type { LiveMessage } from "@/modules/live-updates/live-rules";
+import { removeSbuMember } from "@/modules/sbus/sbus";
+import { setItemRestriction } from "@/modules/work-items/restrictions";
+import { updateItemField } from "@/modules/work-items/work-items";
+
+import { actorFor, createUser } from "../../helpers/accounts";
+import { createTestItem } from "../../helpers/items";
+import { createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
+
+const db = () => getDatabase();
+let hub: LiveHub;
+
+type Listener = { messages: LiveMessage[]; closed: boolean; stream: LiveStream };
+
+function listen(actor: Actor, topic: LiveStream["topic"]): Listener {
+  const listener: Listener = {
+    messages: [],
+    closed: false,
+    stream: {
+      userId: actor.userId,
+      sessionId: actor.sessionId,
+      topic,
+      write: (text) => {
+        if (listener.closed) throw new Error("closed");
+        for (const line of text.split("\n")) {
+          if (line.startsWith("data: ")) listener.messages.push(JSON.parse(line.slice(6)));
+        }
+      },
+      end: () => {
+        listener.closed = true;
+      },
+    },
+  };
+  hub.add(listener.stream);
+  return listener;
+}
+
+async function eventually(check: () => boolean, what: string): Promise<void> {
+  for (let waited = 0; waited < 5000; waited += 25) {
+    if (check()) return;
+    await delay(25);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+/** Long enough for a notice that was sent to have arrived. */
+const settle = () => delay(400);
+
+async function person(name?: string) {
+  const user = await createUser({ name });
+  return { user, actor: await actorFor(user) };
+}
+
+let admin: Awaited<ReturnType<typeof person>>;
+let alice: Awaited<ReturnType<typeof person>>;
+let bob: Awaited<ReturnType<typeof person>>;
+let sbuId: string;
+let projectId: string;
+
+beforeAll(async () => {
+  hub = new LiveHub(db(), getEnv().DATABASE_URL);
+  await hub.start();
+  admin = await person();
+  alice = await person();
+  bob = await person();
+  sbuId = (await createSbuRow([alice.user, bob.user], [admin.user])).id;
+  projectId = (await createProjectRow(sbuId, admin.user)).id;
+  await grantRole(projectId, { type: "sbu", id: sbuId }, "member");
+});
+afterAll(() => hub.stop());
+
+describe("opening a stream (D17)", () => {
+  it("needs to view the project or item; hidden and missing look the same", async () => {
+    const stranger = await person();
+    const { itemId } = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    const refusal = async (request: Parameters<typeof openLiveTopic>[2], actor: Actor | null) => {
+      try {
+        await openLiveTopic(db(), actor, request);
+        return "ok";
+      } catch (error) {
+        return error instanceof AppError ? error.code : "other";
+      }
+    };
+    expect(await refusal({ projectId }, alice.actor)).toBe("ok");
+    expect(await refusal({ itemId }, alice.actor)).toBe("ok");
+    expect(await refusal({ projectId }, stranger.actor)).toBe("not_found");
+    expect(await refusal({ projectId: randomUUID() }, stranger.actor)).toBe("not_found");
+    expect(await refusal({ itemId }, bob.actor)).toBe("not_found");
+    expect(await refusal({ itemId: randomUUID() }, bob.actor)).toBe("not_found");
+    expect(await refusal({ projectId }, null)).toBe("unauthenticated");
+  });
+
+  it("limits each session to 10 streams (D19)", async () => {
+    const reader = await person();
+    const streams = Array.from({ length: 10 }, () =>
+      listen(reader.actor, { kind: "project", projectId: randomUUID() }),
+    );
+    expect(() => listen(reader.actor, { kind: "project", projectId })).toThrow(AppError);
+    expect(hub.hasRoom(reader.actor.sessionId)).toBe(false);
+    expect(streams).toHaveLength(10);
+  });
+});
+
+describe("delivering item changes (D17, D19)", () => {
+  it("tells readers after commit, with IDs only, and says nothing for a rollback", async () => {
+    const list = listen(bob.actor, { kind: "project", projectId });
+    const { itemId } = await createTestItem(alice.actor, projectId);
+    await eventually(() => list.messages.length > 0, "the create event");
+    expect(list.messages).toEqual([{ type: "item.changed", itemId }]);
+
+    list.messages.length = 0;
+    await withTransaction(db(), async (tx) => {
+      await announceItemChange(tx, { projectId, itemId, parentId: null, change: "updated" });
+      await delay(300);
+      // Not delivered while the transaction is open.
+      expect(list.messages).toEqual([]);
+    });
+    await eventually(() => list.messages.length > 0, "the committed event");
+
+    list.messages.length = 0;
+    await expect(
+      withTransaction(db(), async (tx) => {
+        await announceItemChange(tx, { projectId, itemId, parentId: null, change: "updated" });
+        throw new Error("roll back");
+      }),
+    ).rejects.toThrow("roll back");
+    await settle();
+    expect(list.messages).toEqual([]);
+  });
+
+  it("tells only readers who can view a restricted item, and the others to refresh once", async () => {
+    const aliceList = listen(alice.actor, { kind: "project", projectId });
+    const bobList = listen(bob.actor, { kind: "project", projectId });
+    const { itemId } = await createTestItem(alice.actor, projectId, { summary: "Open" });
+    await eventually(() => bobList.messages.length > 0, "the create");
+    aliceList.messages.length = 0;
+    bobList.messages.length = 0;
+
+    await setItemRestriction(db(), alice.actor, {
+      itemId,
+      members: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await eventually(() => bobList.messages.length > 0 && aliceList.messages.length > 0, "restriction");
+    expect(bobList.messages).toEqual([{ type: "project.refresh" }]);
+    expect(aliceList.messages).toEqual([{ type: "item.changed", itemId }]);
+
+    bobList.messages.length = 0;
+    await updateItemField(db(), alice.actor, { itemId, field: "summary", shown: "Open", value: "Hidden" });
+    await eventually(() => aliceList.messages.length > 1, "the edit");
+    await settle();
+    expect(bobList.messages).toEqual([]);
+    expect(bobList.closed).toBe(false);
+  });
+
+  it("closes an item screen whose reader is restricted out, and tells the parent's screen of subtasks", async () => {
+    const parent = await createTestItem(alice.actor, projectId);
+    // Its own creation notice must arrive before the screens open.
+    await settle();
+    const aliceScreen = listen(alice.actor, { kind: "item", projectId, itemId: parent.itemId });
+    const bobScreen = listen(bob.actor, { kind: "item", projectId, itemId: parent.itemId });
+    const subtask = await createTestItem(alice.actor, projectId, { parentId: parent.itemId });
+    await eventually(() => bobScreen.messages.length > 0, "the subtask");
+    expect(bobScreen.messages).toEqual([{ type: "item.changed", itemId: subtask.itemId }]);
+
+    await setItemRestriction(db(), alice.actor, {
+      itemId: parent.itemId,
+      members: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await eventually(() => bobScreen.closed, "Bob's screen to close");
+    expect(bobScreen.messages.at(-1)).toEqual({ type: "access.lost" });
+    expect(aliceScreen.closed).toBe(false);
+  });
+});
+
+describe("closing streams when access ends (12.8, D18)", () => {
+  it("closes a member's streams when they leave the SBU", async () => {
+    const carol = await person();
+    await import("@/db/schema").then(({ sbuMemberships }) =>
+      db().insert(sbuMemberships).values({
+        organizationId: carol.user.organizationId,
+        sbuId,
+        userId: carol.user.id,
+      }),
+    );
+    const list = listen(carol.actor, { kind: "project", projectId });
+    const other = listen(alice.actor, { kind: "project", projectId });
+    await removeSbuMember(db(), admin.actor, { sbuId, userId: carol.user.id });
+    await eventually(() => list.closed, "Carol's stream to close");
+    expect(list.messages).toEqual([{ type: "access.lost" }]);
+    expect(other.closed).toBe(false);
+  });
+
+  it("closes streams of an ended session", async () => {
+    const dave = await person();
+    await grantRole(projectId, { type: "user", id: dave.user.id }, "viewer");
+    const list = listen(dave.actor, { kind: "project", projectId });
+    await db()
+      .update(userSessions)
+      .set({ endedAt: new Date() })
+      .where(eq(userSessions.id, dave.actor.sessionId));
+    await eventually(() => list.closed, "the ended session's stream to close");
+  });
+
+  it("a full recheck closes streams even if a notice was missed", async () => {
+    const erin = await person();
+    const list = listen(erin.actor, { kind: "project", projectId: randomUUID() });
+    await hub.recheckAll();
+    expect(list.closed).toBe(true);
+    expect(list.messages).toEqual([{ type: "access.lost" }]);
+  });
+});

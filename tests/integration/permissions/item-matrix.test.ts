@@ -1,0 +1,526 @@
+import { randomUUID } from "node:crypto";
+
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { getDatabase } from "@/db";
+import { itemAccessRequests, sbuMemberships, users, userSessions } from "@/db/schema";
+import { AppError } from "@/infrastructure/errors/app-error";
+import { openLiveTopic } from "@/modules/live-updates/live-hub";
+import type { Actor } from "@/modules/permissions/authorize";
+import * as requestsModule from "@/modules/work-items/access-requests";
+import * as typesModule from "@/modules/work-items/item-types";
+import * as restrictionsModule from "@/modules/work-items/restrictions";
+import * as itemsModule from "@/modules/work-items/work-items";
+
+import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
+import { createTestItem } from "../../helpers/items";
+import { createGroupRow, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
+
+/**
+ * Phase 5's permission matrix: every work item operation, for Phase 4's actors plus a member outside
+ * a restriction (Phase 5 Tests). "allowed" means authorization passed; the arguments are chosen so an
+ * allowed call changes little or fails afterwards with a conflict or a validation error.
+ */
+const who = [
+  "anonymous",
+  "invited",
+  "deactivated",
+  "ended session",
+  "admin who must set up two-step",
+  "user",
+  "organization admin",
+  "owning SBU admin",
+  "other SBU admin",
+  "owning SBU member",
+  "member outside the restriction",
+  "shared SBU member",
+  "group grantee",
+  "direct viewer",
+  "direct administrator",
+] as const;
+type Who = (typeof who)[number];
+type Result = "allowed" | "unauthenticated" | "forbidden" | "not_found";
+
+const db = () => getDatabase();
+const actors = {} as Record<Who, Actor | null>;
+let projectId: string;
+let projectKey: string;
+let itemId: string;
+let itemNumber: number;
+let restrictedId: string;
+let restrictedNumber: number;
+let restrictedRequestItem: string;
+let typeId: string;
+let typeName: string;
+let owningSbuId: string;
+let setterId: string;
+
+const SIGNED_IN: Who[] = who.slice(5) as Who[];
+const BROWSERS: Who[] = [
+  "owning SBU admin",
+  "owning SBU member",
+  "member outside the restriction",
+  "shared SBU member",
+  "group grantee",
+  "direct viewer",
+  "direct administrator",
+];
+const ADMINISTRATORS: Who[] = ["owning SBU admin", "direct administrator"];
+const MEMBERS: Who[] = [
+  ...ADMINISTRATORS,
+  "owning SBU member",
+  "member outside the restriction",
+  "group grantee",
+];
+/** In the restricted item's list: the setter by name, and the grantee through the group. */
+const IN_RESTRICTION: Who[] = ["owning SBU member", "group grantee"];
+
+/** Hidden projects and items are not found; a visible one without the permission is forbidden. */
+type Rule = { allowed: Who[]; refusal: "forbidden" | "not_found"; visible?: Who[] };
+const everyone: Rule = { allowed: SIGNED_IN, refusal: "forbidden" };
+const browse: Rule = { allowed: BROWSERS, refusal: "not_found" };
+const members: Rule = { allowed: MEMBERS, refusal: "not_found", visible: BROWSERS };
+const administer: Rule = { allowed: ADMINISTRATORS, refusal: "not_found", visible: BROWSERS };
+const typeManagers: Rule = { allowed: ["organization admin"], refusal: "forbidden" };
+const restricted: Rule = { allowed: IN_RESTRICTION, refusal: "not_found" };
+
+type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
+
+/** A fresh open request on the restricted item, from someone who can't see it. */
+async function openRequest(): Promise<string> {
+  const requester = await createUser();
+  const [request] = await db()
+    .insert(itemAccessRequests)
+    .values({
+      organizationId: requester.organizationId,
+      projectId,
+      itemId: restrictedRequestItem,
+      requesterUserId: requester.id,
+    })
+    .returning({ id: itemAccessRequests.id });
+  return request.id;
+}
+
+const operations: Record<string, Operation> = {
+  listProjectItems: {
+    rule: browse,
+    run: (actor) =>
+      itemsModule.listProjectItems(db(), actor, {
+        projectKey,
+        sort: "key",
+        descending: false,
+        page: 1,
+      }),
+  },
+  getCreateItemOptions: {
+    rule: members,
+    run: (actor) => itemsModule.getCreateItemOptions(db(), actor, { projectKey }),
+  },
+  createItem: {
+    rule: members,
+    // No summary, so an allowed call makes nothing.
+    run: (actor) =>
+      itemsModule.createItem(db(), actor, {
+        projectId,
+        itemTypeId: typeId,
+        summary: " ",
+        description: null,
+        priorityId: randomUUID(),
+        assigneeUserId: null,
+        labels: [],
+        dueDate: null,
+        parentId: null,
+        restriction: null,
+        requestKey: randomUUID(),
+      }),
+  },
+  getItem: { rule: browse, run: (actor) => itemsModule.getItem(db(), actor, { id: itemId }) },
+  listItemHistory: { rule: browse, run: (actor) => itemsModule.listItemHistory(db(), actor, itemId) },
+  updateItemField: {
+    rule: members,
+    // A stale "shown" value, so an allowed call is a conflict and saves nothing.
+    run: (actor) =>
+      itemsModule.updateItemField(db(), actor, {
+        itemId,
+        field: "summary",
+        shown: "Not what it says",
+        value: "Changed",
+      }),
+  },
+  findProjectPeople: {
+    rule: members,
+    run: (actor) => itemsModule.findProjectPeople(db(), actor, { projectId, query: "te" }),
+  },
+  findAssignees: {
+    rule: members,
+    run: (actor) => itemsModule.findAssignees(db(), actor, { projectId, itemId, query: "te" }),
+  },
+  suggestLabels: {
+    rule: browse,
+    run: (actor) => itemsModule.suggestLabels(db(), actor, { projectId, prefix: "a" }),
+  },
+  getItemRestriction: {
+    rule: members,
+    run: (actor) => restrictionsModule.getItemRestriction(db(), actor, itemId),
+  },
+  setItemRestriction: {
+    rule: members,
+    // Nobody in it, so an allowed call is refused as invalid.
+    run: (actor) =>
+      restrictionsModule.setItemRestriction(db(), actor, {
+        itemId,
+        members: { userIds: [], groupIds: [] },
+      }),
+  },
+  listRestrictedItems: {
+    rule: administer,
+    run: (actor) => restrictionsModule.listRestrictedItems(db(), actor, projectId),
+  },
+  removeRestrictionAsAdmin: {
+    rule: administer,
+    run: async (actor) => {
+      const fresh = await createTestItem(actors["owning SBU member"]!, projectId, {
+        restriction: { userIds: [setterId], groupIds: [] },
+      });
+      return restrictionsModule.removeRestrictionAsAdmin(db(), actor, {
+        projectId,
+        itemId: fresh.itemId,
+        emailEnabled: false,
+      });
+    },
+  },
+  requestItemAccess: {
+    rule: everyone,
+    run: (actor) =>
+      requestsModule.requestItemAccess(db(), actor, {
+        key: `${projectKey}-${itemNumber}`,
+        note: "",
+        emailEnabled: false,
+      }),
+  },
+  listProjectAccessRequests: {
+    rule: administer,
+    run: (actor) => requestsModule.listProjectAccessRequests(db(), actor, projectId),
+  },
+  dismissAccessRequest: {
+    rule: { allowed: [...ADMINISTRATORS, "owning SBU member"], refusal: "not_found" },
+    run: async (actor) => requestsModule.dismissAccessRequest(db(), actor, await openRequest()),
+  },
+  grantAccessRequest: {
+    // Only whoever set the restriction; the requester can't browse, so it is then refused as invalid.
+    rule: { allowed: ["owning SBU member"], refusal: "not_found", visible: ADMINISTRATORS },
+    run: async (actor) => requestsModule.grantAccessRequest(db(), actor, await openRequest()),
+  },
+  listItemTypes: { rule: typeManagers, run: (actor) => typesModule.listItemTypes(db(), actor) },
+  createItemType: {
+    rule: typeManagers,
+    // The name is taken, so an allowed call is a conflict.
+    run: (actor) =>
+      typesModule.createItemType(db(), actor, { name: typeName, icon: "task", level: "standard" }),
+  },
+  changeItemType: {
+    rule: typeManagers,
+    run: (actor) =>
+      typesModule.changeItemType(db(), actor, {
+        itemTypeId: typeId,
+        name: typeName,
+        icon: "task",
+        expectedVersion: 0,
+      }),
+  },
+  getProjectItemTypes: {
+    rule: administer,
+    run: (actor) => typesModule.getProjectItemTypes(db(), actor, projectId),
+  },
+  setProjectItemTypes: {
+    rule: administer,
+    // No standard type, so an allowed call is refused as invalid.
+    run: (actor) =>
+      typesModule.setProjectItemTypes(db(), actor, { projectId, itemTypeIds: [], expectedVersion: 0 }),
+  },
+};
+
+/** The live stream (D17) is an operation too. */
+const liveOperations: Record<string, Operation> = {
+  "live: project": { rule: browse, run: (actor) => openLiveTopic(db(), actor, { projectId }) },
+  "live: item": { rule: browse, run: (actor) => openLiveTopic(db(), actor, { itemId }) },
+};
+
+/** The same reads and changes on a restricted item: only people in it may, everyone else sees nothing. */
+const restrictedOperations: Record<string, Operation> = {
+  getItem: {
+    rule: restricted,
+    run: (actor) => itemsModule.getItem(db(), actor, { id: restrictedId }),
+  },
+  "getItem by key": {
+    rule: restricted,
+    run: (actor) =>
+      itemsModule.getItem(db(), actor, { projectKey, number: restrictedNumber }),
+  },
+  listItemHistory: {
+    rule: restricted,
+    run: (actor) => itemsModule.listItemHistory(db(), actor, restrictedId),
+  },
+  updateItemField: {
+    rule: restricted,
+    run: (actor) =>
+      itemsModule.updateItemField(db(), actor, {
+        itemId: restrictedId,
+        field: "priority",
+        shown: randomUUID(),
+        value: randomUUID(),
+      }),
+  },
+  findAssignees: {
+    rule: restricted,
+    run: (actor) =>
+      itemsModule.findAssignees(db(), actor, { projectId, itemId: restrictedId, query: "te" }),
+  },
+  getItemRestriction: {
+    rule: restricted,
+    run: (actor) => restrictionsModule.getItemRestriction(db(), actor, restrictedId),
+  },
+  setItemRestriction: {
+    rule: restricted,
+    run: (actor) =>
+      restrictionsModule.setItemRestriction(db(), actor, {
+        itemId: restrictedId,
+        members: { userIds: [], groupIds: [] },
+      }),
+  },
+  "live: item": {
+    rule: restricted,
+    run: (actor) => openLiveTopic(db(), actor, { itemId: restrictedId }),
+  },
+};
+
+function expected(person: Who, rule: Rule): Result {
+  if (["anonymous", "invited", "deactivated", "ended session"].includes(person)) {
+    return "unauthenticated";
+  }
+  if (person === "admin who must set up two-step") return "forbidden";
+  if (rule.allowed.includes(person)) return "allowed";
+  if (rule.visible?.includes(person)) return "forbidden";
+  return rule.refusal;
+}
+
+async function outcome(run: () => Promise<unknown>): Promise<Result> {
+  try {
+    await run();
+    return "allowed";
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    if (["unauthenticated", "forbidden", "not_found"].includes(error.code)) {
+      return error.code as Result;
+    }
+    return "allowed";
+  }
+}
+
+beforeAll(async () => {
+  const withStatus = async (status: "invited" | "deactivated") => {
+    const user = await createUser();
+    const actor = await actorFor(user);
+    await db().update(users).set({ status }).where(eq(users.id, user.id));
+    return actor;
+  };
+  const signedIn = async (options: Parameters<typeof createUser>[0] = {}) => {
+    const user = await createUser(options);
+    await enableTwoStep(user);
+    return { user, actor: await actorFor(user) };
+  };
+
+  const plain = await signedIn();
+  const organizationAdmin = await signedIn({ admin: true });
+  const owningAdmin = await signedIn();
+  const otherAdmin = await signedIn();
+  const owningMember = await signedIn();
+  const outsider = await signedIn();
+  const sharedMember = await signedIn();
+  const grantee = await signedIn();
+  const viewer = await signedIn();
+  const directAdmin = await signedIn();
+
+  const owning = await createSbuRow([owningMember.user, outsider.user], [owningAdmin.user]);
+  const other = await createSbuRow([sharedMember.user]);
+  await createSbuRow([], [otherAdmin.user]);
+  const orgGroup = await createGroupRow(null, [grantee.user]);
+  owningSbuId = owning.id;
+
+  const project = await createProjectRow(owning.id, owningAdmin.user);
+  projectId = project.id;
+  projectKey = project.key;
+  await grantRole(projectId, { type: "sbu", id: owning.id }, "member");
+  await grantRole(projectId, { type: "sbu", id: other.id }, "viewer");
+  await grantRole(projectId, { type: "group", id: orgGroup.id }, "member");
+  await grantRole(projectId, { type: "user", id: viewer.user.id }, "viewer");
+  await grantRole(projectId, { type: "user", id: directAdmin.user.id }, "administrator");
+
+  const types = await typesModule.listItemTypes(db(), organizationAdmin.actor);
+  typeId = types.find((type) => type.builtIn === "task")!.id;
+  typeName = types.find((type) => type.builtIn === "bug")!.name;
+
+  setterId = owningMember.user.id;
+  const open = await createTestItem(owningMember.actor, projectId);
+  itemId = open.itemId;
+  itemNumber = Number(open.key.split("-")[1]);
+  const members = { userIds: [owningMember.user.id], groupIds: [orgGroup.id] };
+  const hidden = await createTestItem(owningMember.actor, projectId, { restriction: members });
+  restrictedId = hidden.itemId;
+  restrictedNumber = Number(hidden.key.split("-")[1]);
+  // Requests to answer go to an item of their own, so dismissing them leaves the others alone.
+  restrictedRequestItem = (await createTestItem(owningMember.actor, projectId, { restriction: members }))
+    .itemId;
+
+  const ended = await actorFor(plain.user);
+  await db()
+    .update(userSessions)
+    .set({ endedAt: new Date() })
+    .where(eq(userSessions.id, ended.sessionId));
+
+  actors.anonymous = null;
+  actors.invited = await withStatus("invited");
+  actors.deactivated = await withStatus("deactivated");
+  actors["ended session"] = ended;
+  actors["admin who must set up two-step"] = await actorFor(await createUser({ admin: true }));
+  actors.user = plain.actor;
+  actors["organization admin"] = organizationAdmin.actor;
+  actors["owning SBU admin"] = owningAdmin.actor;
+  actors["other SBU admin"] = otherAdmin.actor;
+  actors["owning SBU member"] = owningMember.actor;
+  actors["member outside the restriction"] = outsider.actor;
+  actors["shared SBU member"] = sharedMember.actor;
+  actors["group grantee"] = grantee.actor;
+  actors["direct viewer"] = viewer.actor;
+  actors["direct administrator"] = directAdmin.actor;
+  await setRequireTwoStep(true);
+});
+afterAll(() => setRequireTwoStep(false));
+
+// Helpers for other commands inside a transaction, never called with a request's actor.
+const notProtected = [
+  "applyTemplateTypes",
+  "checkRestrictionMembers",
+  "closeAnsweredRequests",
+  "typeOrder",
+  "writeRestriction",
+];
+
+it("covers every exported operation", () => {
+  const exported = [itemsModule, restrictionsModule, requestsModule, typesModule].flatMap((module) =>
+    Object.entries(module)
+      .filter(([, value]) => typeof value === "function" || Array.isArray(value))
+      .map(([name]) => name),
+  );
+  expect([...Object.keys(operations)].sort()).toEqual(
+    exported.filter((name) => !notProtected.includes(name)).sort(),
+  );
+});
+
+describe.each(who)("%s", (person) => {
+  it.each(Object.keys(operations))("%s", async (name) => {
+    const { rule, run } = operations[name];
+    expect(await outcome(() => run(actors[person]))).toBe(expected(person, rule));
+  });
+  it.each(Object.keys(liveOperations))("%s", async (name) => {
+    const { rule, run } = liveOperations[name];
+    expect(await outcome(() => run(actors[person]))).toBe(expected(person, rule));
+  });
+  it.each(Object.keys(restrictedOperations))("restricted item: %s", async (name) => {
+    const { rule, run } = restrictedOperations[name];
+    expect(await outcome(() => run(actors[person]))).toBe(expected(person, rule));
+  });
+});
+
+describe("lists agree with single checks (D22)", () => {
+  it.each(BROWSERS)("%s", async (person) => {
+    const { items, total } = await itemsModule.listProjectItems(db(), actors[person], {
+      projectKey,
+      sort: "key",
+      descending: false,
+      page: 1,
+    });
+    const listed = new Set(items.map((item) => item.id));
+    expect(listed.has(restrictedId)).toBe(IN_RESTRICTION.includes(person));
+    expect(listed.has(itemId)).toBe(true);
+    for (const item of items) {
+      expect(await outcome(() => itemsModule.getItem(db(), actors[person], { id: item.id }))).toBe(
+        "allowed",
+      );
+    }
+    expect(total).toBe(items.length);
+  });
+
+  it("an admin's restricted list never shows a summary", async () => {
+    const list = await restrictionsModule.listRestrictedItems(db(), actors["direct administrator"], projectId);
+    expect(list.map((item) => item.itemId)).toContain(restrictedId);
+    expect(Object.keys(list[0])).not.toContain("summary");
+  });
+});
+
+describe("a hidden item and a missing one give the same response (D4)", () => {
+  const hiders: Who[] = [
+    "user",
+    "organization admin",
+    "other SBU admin",
+    "member outside the restriction",
+    "direct administrator",
+  ];
+  const error = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+    } catch (caught) {
+      return caught instanceof AppError ? { code: caught.code, message: caught.message } : caught;
+    }
+    return "no error";
+  };
+  const byId: Record<string, (actor: Actor | null, id: string) => Promise<unknown>> = {
+    getItem: (actor, id) => itemsModule.getItem(db(), actor, { id }),
+    listItemHistory: (actor, id) => itemsModule.listItemHistory(db(), actor, id),
+    updateItemField: (actor, id) =>
+      itemsModule.updateItemField(db(), actor, { itemId: id, field: "summary", shown: "", value: "" }),
+    getItemRestriction: (actor, id) => restrictionsModule.getItemRestriction(db(), actor, id),
+    setItemRestriction: (actor, id) =>
+      restrictionsModule.setItemRestriction(db(), actor, { itemId: id, members: null }),
+    findAssignees: (actor, id) =>
+      itemsModule.findAssignees(db(), actor, { projectId, itemId: id, query: "te" }),
+    live: (actor, id) => openLiveTopic(db(), actor, { itemId: id }),
+  };
+
+  it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(
+    "%s: %s",
+    async (person, name) => {
+      const hidden = await error(() => byId[name](actors[person], restrictedId));
+      expect(hidden).toEqual({ code: "not_found", message: "Not found or no access." });
+      expect(await error(() => byId[name](actors[person], randomUUID()))).toEqual(hidden);
+    },
+  );
+
+  it.each(hiders)("%s: by key", async (person) => {
+    const hidden = await error(() =>
+      itemsModule.getItem(db(), actors[person], { projectKey, number: restrictedNumber }),
+    );
+    expect(hidden).toEqual({ code: "not_found", message: "Not found or no access." });
+    expect(
+      await error(() => itemsModule.getItem(db(), actors[person], { projectKey, number: 999999 })),
+    ).toEqual(hidden);
+    expect(
+      await error(() => itemsModule.getItem(db(), actors[person], { projectKey: "ZZZZZZZZZZ", number: 1 })),
+    ).toEqual(hidden);
+  });
+
+  it("removal from the SBU hides an item that was visible", async () => {
+    const leaver = await createUser();
+    await enableTwoStep(leaver);
+    await db()
+      .insert(sbuMemberships)
+      .values({ organizationId: leaver.organizationId, sbuId: owningSbuId, userId: leaver.id });
+    const actor = await actorFor(leaver);
+    expect(await outcome(() => itemsModule.getItem(db(), actor, { id: itemId }))).toBe("allowed");
+    await db().delete(sbuMemberships).where(eq(sbuMemberships.userId, leaver.id));
+    const hidden = await error(() => itemsModule.getItem(db(), actor, { id: itemId }));
+    expect(hidden).toEqual({ code: "not_found", message: "Not found or no access." });
+    expect(await error(() => itemsModule.getItem(db(), actor, { id: randomUUID() }))).toEqual(hidden);
+  });
+});

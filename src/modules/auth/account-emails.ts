@@ -22,7 +22,14 @@ const NOTICE_TEXT: Record<NoticeKind, string> = {
     "Your password was reset with a link, and you were signed out everywhere. If this wasn't you, speak to your administrators.",
   admin_self_granted:
     "An organization administrator gave themselves access to an SBU or group that can open projects in your SBU. The audit log shows who.",
+  item_restriction_removed:
+    "A project administrator removed the restriction from a work item you reported. Everyone who can browse its project can now see it.",
+  item_access_requested:
+    "Someone asked for access to a work item you can answer for. Open the project's Requests, or the item, to answer.",
 };
+
+/** Notices about work items, rather than the account itself (Phase 5 C5). */
+const ITEM_NOTICES: readonly NoticeKind[] = ["item_restriction_removed", "item_access_requested"];
 
 export function noticeText(kind: NoticeKind): string {
   return NOTICE_TEXT[kind];
@@ -83,7 +90,9 @@ export function createAccountEmailHandlers(database: Database, send: Mailer): Ou
       await send(
         {
           to: row.user.email,
-          subject: `A change to your ${PRODUCT_NAME} account`,
+          subject: ITEM_NOTICES.includes(kind)
+            ? `Work item access in ${PRODUCT_NAME}`
+            : `A change to your ${PRODUCT_NAME} account`,
           text: `${noticeText(kind)}\n`,
         },
         signal,

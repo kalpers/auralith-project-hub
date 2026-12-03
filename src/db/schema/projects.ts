@@ -45,6 +45,8 @@ export const projects = pgTable(
     color: text("color", { enum: PROJECT_COLORS }).notNull(),
     // Applied by the phases that build workflows, item types, boards and sprints (Phase 4 C3).
     template: text("template", { enum: PROJECT_TEMPLATES }).notNull(),
+    /** The last item number given out; never reused (2.2, Phase 5 D3). Not part of `version`. */
+    itemCounter: integer("item_counter").notNull().default(0),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })

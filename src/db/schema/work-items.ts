@@ -1,0 +1,270 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+
+import {
+  ACCESS_REQUEST_STATES,
+  BUILT_IN_KEYS,
+  HISTORY_FIELDS,
+  ITEM_ICONS,
+  ITEM_LEVELS,
+  MAX_NOTE,
+  MAX_SUMMARY,
+  MAX_TYPE_NAME,
+  type AccessRequestState,
+  type BuiltInType,
+  type HistoryField,
+  type ItemIcon,
+  type ItemLevel,
+} from "../../modules/work-items/item-rules";
+import { groups } from "./groups";
+import { organizations } from "./organizations";
+import { projects } from "./projects";
+import { users } from "./users";
+
+const list = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(", "));
+
+/** Item types, per organization (2.1, D1). Never deleted in v1. */
+export const itemTypes = pgTable(
+  "item_types",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    name: text("name").notNull(),
+    icon: text("icon").$type<ItemIcon>().notNull(),
+    level: text("level").$type<ItemLevel>().notNull(),
+    builtIn: text("built_in").$type<BuiltInType>(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("item_types_name_unique").on(table.organizationId, sql`lower(${table.name})`),
+    uniqueIndex("item_types_built_in_unique").on(table.organizationId, table.builtIn),
+    check(
+      "item_types_name_check",
+      sql`length(trim(${table.name})) > 0 and length(${table.name}) <= ${sql.raw(String(MAX_TYPE_NAME))}`,
+    ),
+    check("item_types_icon_check", sql`${table.icon} in (${list(ITEM_ICONS)})`),
+    check("item_types_level_check", sql`${table.level} in (${list(ITEM_LEVELS)})`),
+    check("item_types_built_in_check", sql`${table.builtIn} in (${list(BUILT_IN_KEYS)})`),
+  ],
+);
+
+/** The types a project uses (2.1, D2). */
+export const projectItemTypes = pgTable(
+  "project_item_types",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    itemTypeId: uuid("item_type_id")
+      .notNull()
+      .references(() => itemTypes.id),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.itemTypeId] }),
+    index("project_item_types_type_index").on(table.itemTypeId),
+  ],
+);
+
+/** Priorities, highest rank first (C4). Seeded; edited from Phase 20. */
+export const priorities = pgTable(
+  "priorities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    name: text("name").notNull(),
+    rank: integer("rank").notNull(),
+  },
+  (table) => [
+    uniqueIndex("priorities_rank_unique").on(table.organizationId, table.rank),
+    uniqueIndex("priorities_name_unique").on(table.organizationId, sql`lower(${table.name})`),
+  ],
+);
+
+/** A work item (2.1 to 2.5, `README.md` 4). Status arrives in Phase 6 (C1). */
+export const workItems = pgTable(
+  "work_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    number: integer("number").notNull(),
+    itemTypeId: uuid("item_type_id")
+      .notNull()
+      .references(() => itemTypes.id),
+    summary: text("summary").notNull(),
+    description: jsonb("description"),
+    descriptionSchema: integer("description_schema"),
+    priorityId: uuid("priority_id")
+      .notNull()
+      .references(() => priorities.id),
+    assigneeUserId: uuid("assignee_user_id").references(() => users.id),
+    reporterUserId: uuid("reporter_user_id")
+      .notNull()
+      .references(() => users.id),
+    parentId: uuid("parent_id").references((): AnyPgColumn => workItems.id),
+    dueDate: date("due_date", { mode: "string" }),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("work_items_number_unique").on(table.projectId, table.number),
+    index("work_items_project_updated_index").on(table.projectId, table.updatedAt),
+    index("work_items_parent_index").on(table.parentId),
+    index("work_items_assignee_index").on(table.assigneeUserId),
+    index("work_items_reporter_index").on(table.reporterUserId),
+    check("work_items_number_check", sql`${table.number} > 0`),
+    check(
+      "work_items_summary_check",
+      sql`length(trim(${table.summary})) > 0 and length(${table.summary}) <= ${sql.raw(String(MAX_SUMMARY))}`,
+    ),
+    check(
+      "work_items_description_check",
+      sql`(${table.description} is null) = (${table.descriptionSchema} is null)`,
+    ),
+    check("work_items_parent_check", sql`${table.parentId} <> ${table.id}`),
+  ],
+);
+
+/** Labels on an item, kept as first typed and matched without regard to case (D5). */
+export const workItemLabels = pgTable(
+  "work_item_labels",
+  {
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => workItems.id),
+    label: text("label").notNull(),
+  },
+  (table) => [
+    uniqueIndex("work_item_labels_unique").on(table.itemId, sql`lower(${table.label})`),
+    index("work_item_labels_label_index").on(sql`lower(${table.label})`),
+    check("work_item_labels_label_check", sql`length(${table.label}) between 1 and 50 and ${table.label} !~ '[[:space:],]'`),
+  ],
+);
+
+/** An item's restriction: only its members may see it (12.5, D21). Subtasks follow their parent. */
+export const workItemRestrictions = pgTable("work_item_restrictions", {
+  itemId: uuid("item_id")
+    .primaryKey()
+    .references(() => workItems.id),
+  organizationId: uuid("organization_id")
+    .notNull()
+    .references(() => organizations.id),
+  setByUserId: uuid("set_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const workItemRestrictionMembers = pgTable(
+  "work_item_restriction_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => workItemRestrictions.itemId),
+    userId: uuid("user_id").references(() => users.id),
+    groupId: uuid("group_id").references(() => groups.id),
+  },
+  (table) => [
+    check(
+      "work_item_restriction_members_check",
+      sql`num_nonnulls(${table.userId}, ${table.groupId}) = 1`,
+    ),
+    uniqueIndex("work_item_restriction_members_user_unique").on(table.itemId, table.userId),
+    uniqueIndex("work_item_restriction_members_group_unique").on(table.itemId, table.groupId),
+    index("work_item_restriction_members_user_index").on(table.userId),
+    index("work_item_restriction_members_group_index").on(table.groupId),
+  ],
+);
+
+/** Every change to an item, append-only (9.3, D20). */
+export const workItemHistory = pgTable(
+  "work_item_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => workItems.id),
+    changeId: uuid("change_id").notNull(),
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    field: text("field").$type<HistoryField>().notNull(),
+    fromValue: jsonb("from_value"),
+    toValue: jsonb("to_value"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("work_item_history_item_index").on(table.itemId, table.occurredAt),
+    check("work_item_history_field_check", sql`${table.field} in (${list(HISTORY_FIELDS)})`),
+  ],
+);
+
+/** Asking for access to an item from its "Not found or no access" page (12.7, D25). */
+export const itemAccessRequests = pgTable(
+  "item_access_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => workItems.id),
+    requesterUserId: uuid("requester_user_id")
+      .notNull()
+      .references(() => users.id),
+    note: text("note").notNull().default(""),
+    state: text("state").$type<AccessRequestState>().notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedByUserId: uuid("resolved_by_user_id").references(() => users.id),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("item_access_requests_open_unique")
+      .on(table.itemId, table.requesterUserId)
+      .where(sql`${table.state} = 'open'`),
+    index("item_access_requests_project_index").on(table.projectId, table.state),
+    index("item_access_requests_requester_index").on(table.requesterUserId, table.state),
+    check("item_access_requests_state_check", sql`${table.state} in (${list(ACCESS_REQUEST_STATES)})`),
+    check(
+      "item_access_requests_note_check",
+      sql`length(${table.note}) <= ${sql.raw(String(MAX_NOTE))}`,
+    ),
+  ],
+);

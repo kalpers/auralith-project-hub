@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Settings, Users, UsersRound } from "lucide-react";
+import { Building2, Settings, Shapes, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -8,6 +8,7 @@ const ICONS = {
   "/admin/users": Users,
   "/sbus": Building2,
   "/admin/groups": UsersRound,
+  "/admin/item-types": Shapes,
   "/admin/settings": Settings,
 };
 

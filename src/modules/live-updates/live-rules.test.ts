@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+
+import type { ItemEvent } from "./live-events";
+import { concerns, formatEvent, routeItemEvent, type Topic } from "./live-rules";
+
+const project = "00000000-0000-4000-8000-000000000001";
+const other = "00000000-0000-4000-8000-000000000002";
+const item = "00000000-0000-4000-8000-0000000000a1";
+const subtask = "00000000-0000-4000-8000-0000000000a2";
+const elsewhere = "00000000-0000-4000-8000-0000000000a3";
+
+const list: Topic = { kind: "project", projectId: project };
+const screen: Topic = { kind: "item", projectId: project, itemId: item };
+const event = (over: Partial<ItemEvent> = {}): ItemEvent => ({
+  projectId: project,
+  itemId: item,
+  parentId: null,
+  change: "updated",
+  ...over,
+});
+
+describe("which streams an event concerns", () => {
+  it("is limited to the project", () => {
+    expect(concerns(list, event({ projectId: other }))).toBe(false);
+    expect(concerns(screen, event({ projectId: other }))).toBe(false);
+  });
+
+  it("reaches a list for every item, and a screen for its item and subtasks", () => {
+    expect(concerns(list, event({ itemId: elsewhere }))).toBe(true);
+    expect(concerns(screen, event())).toBe(true);
+    expect(concerns(screen, event({ itemId: subtask, parentId: item }))).toBe(true);
+    expect(concerns(screen, event({ itemId: elsewhere }))).toBe(false);
+  });
+});
+
+describe("what a reader is sent (D18, D19)", () => {
+  it("tells a reader who can view the item that it changed, by ID only", () => {
+    expect(routeItemEvent(list, event(), true)).toEqual({
+      message: { type: "item.changed", itemId: item },
+      close: false,
+    });
+    expect(routeItemEvent(screen, event(), true)?.message).toEqual({
+      type: "item.changed",
+      itemId: item,
+    });
+  });
+
+  it("tells a list reader who can't view it nothing, unless a restriction changed", () => {
+    expect(routeItemEvent(list, event(), false)).toBeNull();
+    expect(routeItemEvent(list, event({ change: "created" }), false)).toBeNull();
+    expect(routeItemEvent(list, event({ change: "restricted" }), false)).toEqual({
+      message: { type: "project.refresh" },
+      close: false,
+    });
+  });
+
+  it("closes an item screen that lost its item", () => {
+    expect(routeItemEvent(screen, event({ change: "restricted" }), false)).toEqual({
+      message: { type: "access.lost" },
+      close: true,
+    });
+  });
+
+  it("ignores a subtask the reader can't see", () => {
+    expect(routeItemEvent(screen, event({ itemId: subtask, parentId: item }), false)).toBeNull();
+  });
+
+  it("never sends anything but IDs and a type", () => {
+    for (const visible of [true, false]) {
+      for (const change of ["created", "updated", "restricted"] as const) {
+        const delivery = routeItemEvent(list, event({ change }), visible);
+        if (delivery) {
+          expect(Object.keys(delivery.message).sort()).toEqual(
+            delivery.message.type === "item.changed" ? ["itemId", "type"] : ["type"],
+          );
+        }
+      }
+    }
+  });
+
+  it("frames a message as one data line", () => {
+    expect(formatEvent({ type: "project.refresh" })).toBe('data: {"type":"project.refresh"}\n\n');
+  });
+});

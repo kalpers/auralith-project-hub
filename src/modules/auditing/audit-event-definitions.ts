@@ -6,11 +6,15 @@ import {
   PROJECT_ROLES,
   PROJECT_TEMPLATES,
 } from "@/modules/permissions/project-permissions";
+import { ITEM_LEVELS } from "@/modules/work-items/item-rules";
 
 const none = z.strictObject({});
 const person = z.strictObject({ userId: z.uuid() });
 const role = z.enum(PROJECT_ROLES).nullable();
 const codes = z.array(z.enum(PROJECT_PERMISSIONS));
+const ids = z.array(z.uuid()).max(200);
+/** Who a restriction lets in, as IDs (Phase 5 D27). */
+const restriction = z.strictObject({ userIds: ids, groupIds: ids });
 
 /**
  * Every audit event and the details it may hold: IDs and small values only (Phase 1 D7).
@@ -73,6 +77,17 @@ export const auditEventDefinitions = {
     added: codes,
     removed: codes,
   }),
+  "item-types.created": z.strictObject({ level: z.enum(ITEM_LEVELS) }),
+  "item-types.changed": none,
+  "projects.item-types-changed": z.strictObject({ added: ids, removed: ids }),
+  // Work items (Phase 5 D27). Field edits are in item history, not here.
+  "items.restricted": restriction,
+  "items.restriction-changed": restriction,
+  "items.restriction-removed": none,
+  "items.restriction-removed-by-admin": z.strictObject({ reporterUserId: z.uuid() }),
+  "items.access-requested": none,
+  "items.access-request-dismissed": person,
+  "items.access-request-granted": person,
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

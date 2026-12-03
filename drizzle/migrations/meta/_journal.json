@@ -36,6 +36,20 @@
       "when": 1796240030289,
       "tag": "0004_sbus_groups_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796246023758,
+      "tag": "0005_work_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796246039764,
+      "tag": "0006_work_item_triggers_and_seeds",
+      "breakpoints": true
     }
   ]
 }

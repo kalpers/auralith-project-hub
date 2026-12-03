@@ -37,8 +37,11 @@ export async function Page({
   before,
   actions,
   width = "normal",
+  heading,
 }: {
   title: string;
+  /** Replaces the plain heading, such as one edited in place. It must hold the screen's h1. */
+  heading?: ReactNode;
   children: ReactNode;
   sidebar?: "admin" | { project: ProjectHeader };
   /** Above the title, such as a link back. */
@@ -53,9 +56,11 @@ export async function Page({
       <div className={`mx-auto ${WIDTHS[width]}`}>
         {before}
         <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-          <h1 className="min-w-0 text-2xl leading-tight font-bold tracking-tight break-words sm:text-[1.75rem]">
-            {title}
-          </h1>
+          {heading ?? (
+            <h1 className="min-w-0 text-2xl leading-tight font-bold tracking-tight break-words sm:text-[1.75rem]">
+              {title}
+            </h1>
+          )}
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
         {children}

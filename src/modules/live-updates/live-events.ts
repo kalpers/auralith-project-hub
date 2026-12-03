@@ -1,0 +1,30 @@
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+
+import type { Transaction } from "@/infrastructure/transactions/with-transaction";
+
+/** Item changes, sent by commands (D17). */
+export const ITEM_CHANNEL = "auralith_items";
+/** Access changes, sent by database triggers (D18, migration 0006). */
+export const ACCESS_CHANNEL = "auralith_access";
+
+/** "restricted" also covers a restriction changed or removed: who may see the item changed. */
+export const ITEM_CHANGES = ["created", "updated", "restricted"] as const;
+export type ItemChange = (typeof ITEM_CHANGES)[number];
+
+export const itemEventSchema = z.strictObject({
+  projectId: z.uuid(),
+  itemId: z.uuid(),
+  /** So a parent's screen hears about its subtasks. */
+  parentId: z.uuid().nullable(),
+  change: z.enum(ITEM_CHANGES),
+});
+export type ItemEvent = z.infer<typeof itemEventSchema>;
+
+/**
+ * Tells open streams an item changed. Called inside the command's transaction: PostgreSQL delivers
+ * the notice only when it commits, and never for a rollback (`README.md` 7.4). IDs only.
+ */
+export async function announceItemChange(tx: Transaction, event: ItemEvent): Promise<void> {
+  await tx.execute(sql`select pg_notify(${ITEM_CHANNEL}, ${JSON.stringify(itemEventSchema.parse(event))})`);
+}

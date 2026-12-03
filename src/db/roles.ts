@@ -16,15 +16,15 @@ export function scramVerifier(password: string, salt = randomBytes(16)): string 
   return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
 }
 
-/** Tables the runtime role may read and add to, but never change or remove from (16.3). */
-const APPEND_ONLY_FOR_RUNTIME = ["audit_events"] as const;
+/** Tables the runtime role may read and add to, but never change or remove from (16.3, 9.3). */
+export const APPEND_ONLY_FOR_RUNTIME = ["audit_events", "work_item_history"] as const;
 
 export type RoleSummary = { runtimeRole: string; created: boolean };
 
 /**
  * Creates or updates the runtime role named in `runtimeUrl`, with its password, and gives it only
  * what the processes need (Phase 1 D5, D6): no superuser, no CREATE, no TRUNCATE, and only
- * SELECT and INSERT on audit rows. Run as the owner after every migration, as it covers new tables.
+ * SELECT and INSERT on audit and history rows. Run as the owner after every migration, as it covers new tables.
  * Idempotent.
  */
 export async function applyRoles(ownerUrl: string, runtimeUrl: string): Promise<RoleSummary> {

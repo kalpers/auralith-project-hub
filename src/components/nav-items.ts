@@ -6,6 +6,7 @@ export const ADMIN_PLACES = [
   { href: "/admin/users", label: "Users", permission: "users.view" },
   { href: "/sbus", label: "SBUs", permission: "sbus.manage" },
   { href: "/admin/groups", label: "Organization groups", permission: "groups.manage" },
+  { href: "/admin/item-types", label: "Item types", permission: "item-types.manage" },
   {
     href: "/admin/settings",
     label: "Organization settings",

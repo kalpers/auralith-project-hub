@@ -1,0 +1,273 @@
+import { Lock, Plus } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+
+import { dismissAccessRequestAction, grantAccessRequestAction } from "@/app/items/actions";
+import { ActionForm } from "@/components/action-form";
+import { DateText } from "@/components/dates";
+import { Badge, LinkButton, List, Section } from "@/components/fields";
+import {
+  AssigneeField,
+  ChoiceField,
+  DescriptionField,
+  Detail,
+  DueDateField,
+  LabelsField,
+  PriorityShown,
+  SummaryField,
+  TypeShown,
+} from "@/components/item-fields";
+import { TypeIcon } from "@/components/item-icons";
+import { ItemHistory } from "@/components/item-history";
+import { LiveRefresh } from "@/components/live-refresh";
+import { RestrictionEditor } from "@/components/restriction-editor";
+import { Page } from "@/components/signed-in-page";
+import { requirePageAccount } from "@/http/current-actor";
+import { loadItemPage } from "@/http/page-data";
+import { formatItemKey, parseItemKey } from "@/modules/work-items/item-rules";
+
+export const metadata: Metadata = { title: "Item" };
+
+/**
+ * An item, for anyone who can view it (D4). A missing project, a project the reader can't browse, a
+ * missing number and a restricted item all give the same "not found" screen. Kept current by the
+ * item's live stream (D17, D19).
+ */
+export default async function ItemPage({ params }: { params: Promise<{ key: string }> }) {
+  const { actor, account } = await requirePageAccount();
+  const raw = decodeURIComponent((await params).key);
+  const key = parseItemKey(raw);
+  if (!key) notFound();
+  const canonical = formatItemKey(key.projectKey, key.number);
+  if (raw !== canonical) redirect(`/items/${canonical}`);
+  const { item, history, restriction } = await loadItemPage(actor, key);
+  const may = new Set(item.permissions);
+  const mayEdit = may.has("items.edit");
+
+  return (
+    <Page
+      title={item.summary}
+      width="wide"
+      sidebar={{
+        project: {
+          key: item.project.key,
+          name: item.project.name,
+          color: item.project.color,
+          mayAdminister: may.has("project.administer"),
+        },
+      }}
+      before={
+        <nav aria-label="Where this item is" className="mb-2 text-sm">
+          <ol className="flex flex-wrap items-center gap-1.5">
+            <li>
+              <Link href={`/projects/${item.project.key}/items`} className="text-link">
+                {item.project.name}
+              </Link>
+            </li>
+            {item.parent && (
+              <li className="before:mr-1.5 before:text-muted before:content-['/']">
+                <Link href={`/items/${item.parent.key}`} className="text-link">
+                  {item.parent.key}
+                </Link>
+              </li>
+            )}
+            <li
+              aria-current="page"
+              className="inline-flex items-center gap-1.5 before:mr-0 before:text-muted before:content-['/']"
+            >
+              <TypeIcon icon={item.type.icon} name={item.type.name} />
+              <span className="font-medium">{item.key}</span>
+              {item.restricted && (
+                <Badge kind="warning">
+                  <Lock aria-hidden size={12} className="mr-1" />
+                  Restricted
+                </Badge>
+              )}
+            </li>
+          </ol>
+        </nav>
+      }
+      heading={
+        <div className="min-w-0 flex-1">
+          <SummaryField
+            itemId={item.id}
+            value={item.summary}
+            mayEdit={mayEdit}
+          />
+        </div>
+      }
+    >
+      <LiveRefresh topic={{ item: item.id }} />
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0">
+          <DescriptionField
+            itemId={item.id}
+            projectId={item.project.id}
+            value={item.description}
+            names={item.mentionNames}
+            mayEdit={mayEdit}
+          />
+
+          {item.level === "standard" && (
+            <Section title="Subtasks">
+              {item.subtasks.length === 0 ? (
+                <p className="text-sm text-muted">No subtasks.</p>
+              ) : (
+                <List label="Subtasks">
+                  {item.subtasks.map((subtask) => (
+                    <li key={subtask.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                      <TypeIcon icon={subtask.typeIcon} name={subtask.typeName} />
+                      <Link href={`/items/${subtask.key}`} className="text-link">
+                        {subtask.key}
+                      </Link>
+                      <span className="min-w-0 flex-1 break-words">{subtask.summary}</span>
+                      <span className="text-muted">{subtask.assigneeName ?? "Unassigned"}</span>
+                    </li>
+                  ))}
+                </List>
+              )}
+              {may.has("items.create") && (
+                <LinkButton
+                  className="mt-3"
+                  href={`/projects/${item.project.key}/items/new?parent=${item.key}`}
+                >
+                  <Plus aria-hidden size={16} />
+                  Create subtask
+                </LinkButton>
+              )}
+            </Section>
+          )}
+
+          {item.accessRequests.length > 0 && (
+            <Section title="Access requests">
+              <p className="mb-2 text-sm text-muted">
+                You restricted this item, so you can add these people to it.
+              </p>
+              <List label="Access requests">
+                {item.accessRequests.map((request) => (
+                  <li key={request.id} className="px-3 py-2 text-sm">
+                    <p>
+                      <span className="font-medium">{request.requesterName}</span> asked on{" "}
+                      <DateText value={request.createdAt} />
+                    </p>
+                    {request.note && <p className="mt-1 whitespace-pre-line">{request.note}</p>}
+                    <div className="flex flex-wrap gap-x-4">
+                      <ActionForm action={grantAccessRequestAction} submit="Add to restriction">
+                        <input type="hidden" name="requestId" value={request.id} />
+                      </ActionForm>
+                      <ActionForm action={dismissAccessRequestAction} submit="Dismiss">
+                        <input type="hidden" name="requestId" value={request.id} />
+                      </ActionForm>
+                    </div>
+                  </li>
+                ))}
+              </List>
+            </Section>
+          )}
+
+          <Section title="History">
+            <ItemHistory entries={history} />
+          </Section>
+        </div>
+
+        <aside aria-label="Details" className="min-w-0">
+          <h2 className="mb-1 text-lg font-semibold">Details</h2>
+          <dl className="divide-y divide-line rounded-lg border border-line px-3">
+            <ChoiceField
+              key={`type-${item.type.id}`}
+              itemId={item.id}
+              field="type"
+              label="Type"
+              value={item.type}
+              choices={item.types}
+              mayEdit={mayEdit}
+              show={<TypeShown icon={item.type.icon} name={item.type.name} />}
+            />
+            <ChoiceField
+              key={`priority-${item.priority.id}`}
+              itemId={item.id}
+              field="priority"
+              label="Priority"
+              value={item.priority}
+              choices={item.priorities}
+              mayEdit={mayEdit}
+              show={<PriorityShown rank={item.priority.rank} name={item.priority.name} />}
+            />
+            <AssigneeField
+              itemId={item.id}
+              projectId={item.project.id}
+              value={item.assignee}
+              mayAssign={may.has("items.assign")}
+            />
+            <Detail label="Reporter">
+              <span className="inline-block pt-1.5">{item.reporter.name}</span>
+            </Detail>
+            <LabelsField
+              itemId={item.id}
+              projectId={item.project.id}
+              value={item.labels}
+              mayEdit={mayEdit}
+            />
+            <DueDateField
+              itemId={item.id}
+              value={item.dueDate}
+              shown={<DateText value={item.dueDate} />}
+              mayEdit={mayEdit}
+            />
+            <Detail label="Created">
+              <span className="inline-block pt-1.5">
+                <DateText value={item.createdAt} time />
+              </span>
+            </Detail>
+            <Detail label="Updated">
+              <span className="inline-block pt-1.5">
+                <DateText value={item.updatedAt} time />
+              </span>
+            </Detail>
+          </dl>
+
+          {restriction && (
+            <details className="mt-6 rounded-lg border border-line px-3 py-2" open={item.restricted}>
+              <summary className="cursor-pointer font-semibold">Who can see this item</summary>
+              {restriction.inherited ? (
+                <p className="mt-2 text-sm">
+                  A subtask can be seen by the same people as its parent
+                  {item.parent && (
+                    <>
+                      , <Link href={`/items/${item.parent.key}`} className="text-link">{item.parent.key}</Link>
+                    </>
+                  )}
+                  . {restriction.restricted ? "Its parent is restricted." : "Its parent isn't restricted."}
+                </p>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm">
+                    {restriction.restricted ? (
+                      <>
+                        Restricted by {restriction.setByName} on{" "}
+                        <DateText value={restriction.setAt} />.
+                      </>
+                    ) : (
+                      "Everyone who can browse the project can see it."
+                    )}
+                  </p>
+                  <RestrictionEditor
+                    key={`${restriction.restricted}-${restriction.people.length}-${restriction.groups.length}`}
+                    itemId={item.id}
+                    projectId={item.project.id}
+                    me={{ id: actor.userId, name: account.name }}
+                    restricted={restriction.restricted}
+                    people={restriction.people}
+                    groups={restriction.groups}
+                    availableGroups={restriction.availableGroups}
+                  />
+                </>
+              )}
+            </details>
+          )}
+        </aside>
+      </div>
+    </Page>
+  );
+}

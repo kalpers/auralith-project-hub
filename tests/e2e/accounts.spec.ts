@@ -15,14 +15,21 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/": "signed in",
   "/account": "signed in",
   "/admin/groups": "admin",
+  "/admin/item-types": "admin",
   "/admin/settings": "admin",
   "/admin/users": "admin",
   "/admin/users/[userId]": "admin",
   "/groups/[groupId]": "signed in",
   "/invitation": "public",
+  "/items/[key]": "signed in",
   "/projects": "signed in",
   "/projects/[key]": "signed in",
+  "/projects/[key]/items": "signed in",
+  "/projects/[key]/items/new": "signed in",
   "/projects/[key]/settings": "signed in",
+  "/projects/[key]/settings/item-types": "signed in",
+  "/projects/[key]/settings/requests": "signed in",
+  "/projects/[key]/settings/restricted": "signed in",
   "/reset": "public",
   "/reset/complete": "public",
   "/sbus": "signed in",
@@ -94,6 +101,8 @@ async function inviteAndAccept(browser: Browser, name: string, email: string) {
 }
 
 test("the page list is complete, and pages need sign-in", async ({ page }) => {
+  // A cold `next dev` compiles each page on first visit.
+  test.setTimeout(120_000);
   const found = globSync("src/app/**/page.tsx").map(
     (file) =>
       file.replaceAll("\\", "/").replace(/^src\/app/, "").replace(/\/page\.tsx$/, "") || "/",

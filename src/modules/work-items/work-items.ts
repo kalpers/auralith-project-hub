@@ -1,0 +1,807 @@
+import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+
+import type { Database } from "@/db";
+import {
+  itemAccessRequests,
+  itemTypes,
+  priorities,
+  projectItemTypes,
+  projects,
+  users,
+  workItemHistory,
+  workItemLabels,
+  workItemRestrictions,
+  workItems,
+} from "@/db/schema";
+import { AppError } from "@/infrastructure/errors/app-error";
+import { runIdempotent } from "@/infrastructure/idempotency/run-idempotent";
+import type { JsonValue } from "@/infrastructure/idempotency/request-hash";
+import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
+import { requireUser, type Actor } from "@/modules/permissions/authorize";
+import {
+  holdsOnItem,
+  itemFilter,
+  requireItemPermission,
+  type ItemRef,
+  type ItemRow,
+} from "@/modules/permissions/item-access";
+import { holdsOnProject, requireProjectPermission } from "@/modules/permissions/project-access";
+import {
+  PROJECT_PERMISSIONS,
+  type ProjectPermission,
+} from "@/modules/permissions/project-permissions";
+import { announceItemChange } from "@/modules/live-updates/live-events";
+
+import {
+  CONTENT_SCHEMA,
+  ContentError,
+  mentionedUserIds,
+  parseRichText,
+  readRichText,
+  type RichText,
+} from "./content";
+import { writeHistory, type HistoryEntry } from "./history";
+import {
+  formatItemKey,
+  mayChangeType,
+  mayHaveParent,
+  normalizeDueDate,
+  normalizeLabels,
+  normalizeSummary,
+  PAGE_SIZE,
+  sameFieldValue,
+  type EditableField,
+  type ItemLevel,
+  type ListSort,
+} from "./item-rules";
+import { typeOrder } from "./item-types";
+import {
+  checkRestrictionMembers,
+  writeRestriction,
+  type RestrictionMembers,
+} from "./restrictions";
+
+const assignee = alias(users, "assignee");
+const reporter = alias(users, "reporter");
+
+const permissionList = (held: Set<ProjectPermission>) =>
+  PROJECT_PERMISSIONS.filter((permission) => held.has(permission));
+
+/** A search text as a `like` pattern, or null when it is too short (D7). */
+function searchPattern(query: string): string | null {
+  const text = query.trim();
+  if ([...text].length < 2) return null;
+  return `%${text.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+const SORTS: Record<ListSort, SQL> = {
+  key: sql`${workItems.number}`,
+  type: sql`lower(${itemTypes.name})`,
+  summary: sql`lower(${workItems.summary})`,
+  priority: sql`${priorities.rank}`,
+  assignee: sql`lower(${assignee.name})`,
+  reporter: sql`lower(${reporter.name})`,
+  due: sql`${workItems.dueDate}`,
+  updated: sql`${workItems.updatedAt}`,
+};
+
+/** A project's items the reader can view, a page at a time, sorted by one column (D26). */
+export async function listProjectItems(
+  database: Database,
+  actor: Actor | null,
+  input: { projectKey: string; sort: ListSort; descending: boolean; page: number },
+) {
+  return withTransaction(database, async (tx) => {
+    const { user, project, permissions } = await requireProjectPermission(
+      tx,
+      actor,
+      { key: input.projectKey },
+      "project.browse",
+    );
+    const where = and(
+      eq(workItems.projectId, project.id),
+      itemFilter(user.id, "project.browse", project.id),
+    );
+    const [{ total }] = await tx.select({ total: count() }).from(workItems).where(where);
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const page = Math.min(Math.max(1, Math.trunc(input.page) || 1), pages);
+    const direction = input.descending ? sql`desc` : sql`asc`;
+    const rows = await tx
+      .select({
+        id: workItems.id,
+        number: workItems.number,
+        summary: workItems.summary,
+        typeName: itemTypes.name,
+        typeIcon: itemTypes.icon,
+        priorityName: priorities.name,
+        priorityRank: priorities.rank,
+        assigneeName: assignee.name,
+        reporterName: reporter.name,
+        dueDate: workItems.dueDate,
+        updatedAt: workItems.updatedAt,
+      })
+      .from(workItems)
+      .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+      .innerJoin(priorities, eq(priorities.id, workItems.priorityId))
+      .innerJoin(reporter, eq(reporter.id, workItems.reporterUserId))
+      .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
+      .where(where)
+      .orderBy(sql`${SORTS[input.sort]} ${direction} nulls last`, asc(workItems.number))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE);
+    return {
+      project: { id: project.id, key: project.key },
+      permissions: permissionList(permissions),
+      total,
+      page,
+      pages,
+      items: rows.map((row) => ({ ...row, key: formatItemKey(project.key, row.number) })),
+    };
+  });
+}
+
+async function enabledTypes(tx: Transaction, projectId: string, level?: ItemLevel) {
+  return tx
+    .select({ id: itemTypes.id, name: itemTypes.name, icon: itemTypes.icon, level: itemTypes.level })
+    .from(projectItemTypes)
+    .innerJoin(itemTypes, eq(itemTypes.id, projectItemTypes.itemTypeId))
+    .where(
+      and(
+        eq(projectItemTypes.projectId, projectId),
+        level ? eq(itemTypes.level, level) : undefined,
+      ),
+    )
+    .orderBy(...typeOrder);
+}
+
+async function priorityList(tx: Transaction, organizationId: string) {
+  return tx
+    .select({ id: priorities.id, name: priorities.name, rank: priorities.rank })
+    .from(priorities)
+    .where(eq(priorities.organizationId, organizationId))
+    .orderBy(asc(priorities.rank));
+}
+
+/** What the create form offers: types, priorities, and the parent for a subtask (D8). */
+export async function getCreateItemOptions(
+  database: Database,
+  actor: Actor | null,
+  input: { projectKey: string; parent?: ItemRef },
+) {
+  return withTransaction(database, async (tx) => {
+    const { project, permissions } = await requireProjectPermission(
+      tx,
+      actor,
+      { key: input.projectKey },
+      "items.create",
+    );
+    let parent: { id: string; key: string; summary: string } | null = null;
+    if (input.parent) {
+      const found = await requireItemPermission(tx, actor, input.parent, "items.create");
+      if (found.project.id !== project.id || found.level !== "standard") {
+        throw new AppError("not_found");
+      }
+      parent = {
+        id: found.item.id,
+        key: formatItemKey(project.key, found.item.number),
+        summary: found.item.summary,
+      };
+    }
+    return {
+      project: { id: project.id, key: project.key },
+      parent,
+      types: await enabledTypes(tx, project.id, parent ? "subtask" : "standard"),
+      priorities: await priorityList(tx, project.organizationId),
+      mayAssign: permissions.has("items.assign"),
+      // Subtasks follow their parent's restriction (D21).
+      mayRestrict: permissions.has("items.edit") && !parent,
+    };
+  });
+}
+
+export type CreateItemInput = {
+  projectId: string;
+  itemTypeId: string;
+  summary: string;
+  description: unknown;
+  priorityId: string;
+  assigneeUserId: string | null;
+  labels: string[];
+  dueDate: string | null;
+  parentId: string | null;
+  restriction: RestrictionMembers | null;
+  requestKey: string;
+};
+
+function parseDescription(value: unknown): RichText | null {
+  if (value === null || value === undefined) return null;
+  try {
+    return parseRichText(value);
+  } catch (error) {
+    if (error instanceof ContentError) throw new AppError("validation_failed", { cause: error });
+    throw error;
+  }
+}
+
+/** Whether a person may be the assignee: active, can be assigned and can see the item (D6). */
+async function assertAssignable(tx: Transaction, itemId: string, userId: string): Promise<void> {
+  const [person] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        eq(users.id, userId),
+        eq(users.status, "active"),
+        holdsOnItem(sql`${users.id}`, itemId, "items.be-assigned"),
+      ),
+    )
+    .for("share");
+  if (!person) throw new AppError("validation_failed");
+}
+
+async function replaceLabels(tx: Transaction, itemId: string, labels: string[]): Promise<void> {
+  await tx.delete(workItemLabels).where(eq(workItemLabels.itemId, itemId));
+  if (labels.length > 0) {
+    await tx.insert(workItemLabels).values(labels.map((label) => ({ itemId, label })));
+  }
+}
+
+/**
+ * Creates an item, or a subtask with a parent (2.1 to 2.5). Retried requests with the same key make
+ * one item (D16). The number comes from the project's counter, so two at once get different ones.
+ */
+export async function createItem(
+  database: Database,
+  actor: Actor | null,
+  input: CreateItemInput,
+): Promise<{ itemId: string; key: string }> {
+  return withTransaction(database, async (tx) => {
+    const user = await requireUser(tx, actor);
+    const { requestKey, ...request } = input;
+
+    let authorized: Awaited<ReturnType<typeof requireProjectPermission>> | undefined;
+    let parent: Awaited<ReturnType<typeof requireItemPermission>> | undefined;
+    const { itemId } = await runIdempotent(tx, {
+      organizationId: user.organizationId,
+      actorUserId: user.id,
+      operation: "items.create",
+      key: requestKey,
+      input: request as unknown as JsonValue,
+      authorize: async () => {
+        authorized = await requireProjectPermission(
+          tx,
+          actor,
+          { id: input.projectId },
+          "items.create",
+        );
+        const may = authorized.permissions;
+        if (input.assigneeUserId && !may.has("items.assign")) throw new AppError("forbidden");
+        if (input.restriction && !may.has("items.edit")) throw new AppError("forbidden");
+        if (input.parentId) {
+          parent = await requireItemPermission(tx, actor, { id: input.parentId }, "items.create", {
+            lock: true,
+          });
+        }
+      },
+      execute: async () => {
+        // Checked after authorizing, so a refusal never reveals which input was wrong.
+        const summary = normalizeSummary(input.summary);
+        const labels = normalizeLabels(input.labels);
+        const dueDate = input.dueDate === null ? null : normalizeDueDate(input.dueDate);
+        const description = parseDescription(input.description);
+        if (!summary || !labels || (input.dueDate !== null && !dueDate)) {
+          throw new AppError("validation_failed");
+        }
+        const { project } = authorized!;
+        const [type] = await enabledTypes(tx, project.id).then((types) =>
+          types.filter((candidate) => candidate.id === input.itemTypeId),
+        );
+        const parentInfo = parent
+          ? { level: parent.level, projectId: parent.project.id }
+          : null;
+        if (!type || !mayHaveParent(type.level, parentInfo, project.id)) {
+          throw new AppError("validation_failed");
+        }
+        if (input.restriction && parent) throw new AppError("validation_failed");
+        const [priority] = await tx
+          .select({ id: priorities.id })
+          .from(priorities)
+          .where(
+            and(
+              eq(priorities.id, input.priorityId),
+              eq(priorities.organizationId, project.organizationId),
+            ),
+          );
+        if (!priority) throw new AppError("validation_failed");
+
+        const [{ number }] = await tx
+          .update(projects)
+          .set({ itemCounter: sql`${projects.itemCounter} + 1` })
+          .where(eq(projects.id, project.id))
+          .returning({ number: projects.itemCounter });
+        const [item] = await tx
+          .insert(workItems)
+          .values({
+            organizationId: project.organizationId,
+            projectId: project.id,
+            number,
+            itemTypeId: type.id,
+            summary,
+            description,
+            descriptionSchema: description ? CONTENT_SCHEMA : null,
+            priorityId: priority.id,
+            reporterUserId: user.id,
+            parentId: parent?.item.id ?? null,
+            dueDate,
+          })
+          .returning();
+        await replaceLabels(tx, item.id, labels);
+        if (input.restriction) {
+          const members = await checkRestrictionMembers(tx, project, user.id, input.restriction);
+          await writeRestriction(tx, item, user.id, members);
+        }
+        // After the restriction, so the assignee must be able to see the item (D6).
+        if (input.assigneeUserId) {
+          await assertAssignable(tx, item.id, input.assigneeUserId);
+          await tx
+            .update(workItems)
+            .set({ assigneeUserId: input.assigneeUserId })
+            .where(eq(workItems.id, item.id));
+        }
+        await writeHistory(tx, item, user.id, [
+          { field: "created", from: null, to: null },
+          ...(input.restriction ? [{ field: "restriction" as const, from: false, to: true }] : []),
+        ]);
+        await announceItemChange(tx, {
+          projectId: project.id,
+          itemId: item.id,
+          parentId: item.parentId,
+          change: "created",
+        });
+        return { itemId: item.id };
+      },
+    });
+    const [created] = await tx
+      .select({ number: workItems.number, key: projects.key })
+      .from(workItems)
+      .innerJoin(projects, eq(projects.id, workItems.projectId))
+      .where(eq(workItems.id, itemId));
+    return { itemId, key: formatItemKey(created.key, created.number) };
+  });
+}
+
+async function namesOf(tx: Transaction, organizationId: string, ids: string[]) {
+  if (ids.length === 0) return {};
+  const rows = await tx
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(inArray(users.id, ids), eq(users.organizationId, organizationId)));
+  return Object.fromEntries(rows.map((row) => [row.id, row.name])) as Record<string, string>;
+}
+
+/** An item, for anyone who can view it (D4). Missing, hidden and restricted are all not found. */
+export async function getItem(database: Database, actor: Actor | null, ref: ItemRef) {
+  return withTransaction(database, async (tx) => {
+    const { user, item, project, level, permissions } = await requireItemPermission(
+      tx,
+      actor,
+      ref,
+      "project.browse",
+    );
+    const [row] = await tx
+      .select({
+        typeId: itemTypes.id,
+        typeName: itemTypes.name,
+        typeIcon: itemTypes.icon,
+        priorityId: priorities.id,
+        priorityName: priorities.name,
+        priorityRank: priorities.rank,
+        reporterName: reporter.name,
+        assigneeName: assignee.name,
+      })
+      .from(workItems)
+      .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+      .innerJoin(priorities, eq(priorities.id, workItems.priorityId))
+      .innerJoin(reporter, eq(reporter.id, workItems.reporterUserId))
+      .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
+      .where(eq(workItems.id, item.id));
+    const labels = (
+      await tx
+        .select({ label: workItemLabels.label })
+        .from(workItemLabels)
+        .where(eq(workItemLabels.itemId, item.id))
+        .orderBy(asc(sql`lower(${workItemLabels.label})`))
+    ).map((label) => label.label);
+    const description = readRichText(item.descriptionSchema, item.description);
+    const visible = itemFilter(user.id, "project.browse", project.id);
+    const [parent] = item.parentId
+      ? await tx
+          .select({ id: workItems.id, number: workItems.number, summary: workItems.summary })
+          .from(workItems)
+          .where(and(eq(workItems.id, item.parentId), visible))
+      : [];
+    const subtasks =
+      level === "standard"
+        ? await tx
+            .select({
+              id: workItems.id,
+              number: workItems.number,
+              summary: workItems.summary,
+              typeName: itemTypes.name,
+              typeIcon: itemTypes.icon,
+              assigneeName: assignee.name,
+            })
+            .from(workItems)
+            .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+            .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
+            .where(and(eq(workItems.parentId, item.id), visible))
+            .orderBy(asc(workItems.number))
+        : [];
+    const ownerId = level === "subtask" ? item.parentId! : item.id;
+    const [restriction] = await tx
+      .select({ setByUserId: workItemRestrictions.setByUserId })
+      .from(workItemRestrictions)
+      .where(eq(workItemRestrictions.itemId, ownerId));
+    const mayEdit = permissions.has("items.edit");
+    // C6: the person who set the restriction answers requests for it, if they can still edit.
+    const answersRequests = mayEdit && restriction?.setByUserId === user.id && level === "standard";
+    return {
+      id: item.id,
+      key: formatItemKey(project.key, item.number),
+      version: item.version,
+      project: { id: project.id, key: project.key, name: project.name, color: project.color },
+      level,
+      summary: item.summary,
+      description,
+      mentionNames: await namesOf(tx, item.organizationId, mentionedUserIds(description)),
+      type: { id: row.typeId, name: row.typeName, icon: row.typeIcon },
+      priority: { id: row.priorityId, name: row.priorityName, rank: row.priorityRank },
+      assignee: item.assigneeUserId
+        ? { id: item.assigneeUserId, name: row.assigneeName ?? "" }
+        : null,
+      reporter: { id: item.reporterUserId, name: row.reporterName },
+      labels,
+      dueDate: item.dueDate,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      parent: parent ? { ...parent, key: formatItemKey(project.key, parent.number) } : null,
+      subtasks: subtasks.map((subtask) => ({
+        ...subtask,
+        key: formatItemKey(project.key, subtask.number),
+      })),
+      restricted: Boolean(restriction),
+      permissions: permissionList(permissions),
+      types: mayEdit ? await enabledTypes(tx, project.id, level) : [],
+      priorities: mayEdit ? await priorityList(tx, project.organizationId) : [],
+      accessRequests: answersRequests ? await openRequests(tx, item.id) : [],
+    };
+  });
+}
+
+/** Open requests for an item from people who still can't see it (D25). */
+async function openRequests(tx: Transaction, itemId: string) {
+  return tx
+    .select({
+      id: itemAccessRequests.id,
+      requesterName: users.name,
+      note: itemAccessRequests.note,
+      createdAt: itemAccessRequests.createdAt,
+    })
+    .from(itemAccessRequests)
+    .innerJoin(users, eq(users.id, itemAccessRequests.requesterUserId))
+    .where(
+      and(
+        eq(itemAccessRequests.itemId, itemId),
+        eq(itemAccessRequests.state, "open"),
+        eq(users.status, "active"),
+        sql`not ${holdsOnItem(sql`${users.id}`, itemId, "project.browse")}`,
+      ),
+    )
+    .orderBy(asc(itemAccessRequests.createdAt));
+}
+
+type HistoryValue = string | string[] | boolean | RichText | null;
+
+/** An item's history, newest first, for anyone who can view it (9.3, D20). */
+export async function listItemHistory(database: Database, actor: Actor | null, itemId: string) {
+  return withTransaction(database, async (tx) => {
+    const { item } = await requireItemPermission(tx, actor, { id: itemId }, "project.browse");
+    const rows = await tx
+      .select({
+        id: workItemHistory.id,
+        changeId: workItemHistory.changeId,
+        field: workItemHistory.field,
+        from: workItemHistory.fromValue,
+        to: workItemHistory.toValue,
+        occurredAt: workItemHistory.occurredAt,
+        actorName: users.name,
+      })
+      .from(workItemHistory)
+      .innerJoin(users, eq(users.id, workItemHistory.actorUserId))
+      .where(eq(workItemHistory.itemId, item.id))
+      .orderBy(desc(workItemHistory.occurredAt), desc(workItemHistory.id))
+      .limit(500);
+
+    // People, types and priorities are stored as IDs and shown by their current names.
+    const idsOf = (field: string) =>
+      rows
+        .filter((row) => row.field === field)
+        .flatMap((row) => [row.from, row.to])
+        .filter((value): value is string => typeof value === "string");
+    const people = await namesOf(tx, item.organizationId, idsOf("assignee"));
+    const typeIds = idsOf("type");
+    const typeNames = typeIds.length
+      ? Object.fromEntries(
+          (
+            await tx
+              .select({ id: itemTypes.id, name: itemTypes.name })
+              .from(itemTypes)
+              .where(inArray(itemTypes.id, typeIds))
+          ).map((type) => [type.id, type.name]),
+        )
+      : {};
+    const priorityIds = idsOf("priority");
+    const priorityNames = priorityIds.length
+      ? Object.fromEntries(
+          (
+            await tx
+              .select({ id: priorities.id, name: priorities.name })
+              .from(priorities)
+              .where(inArray(priorities.id, priorityIds))
+          ).map((priority) => [priority.id, priority.name]),
+        )
+      : {};
+    const show = (field: string, value: unknown): HistoryValue => {
+      if (value === null || value === undefined) return null;
+      if (field === "assignee") return people[value as string] ?? "";
+      if (field === "type") return typeNames[value as string] ?? "";
+      if (field === "priority") return priorityNames[value as string] ?? "";
+      return value as HistoryValue;
+    };
+    return rows.map((row) => ({
+      ...row,
+      from: show(row.field, row.from),
+      to: show(row.field, row.to),
+    }));
+  });
+}
+
+const FIELD_PERMISSION: Record<EditableField, ProjectPermission> = {
+  summary: "items.edit",
+  description: "items.edit",
+  type: "items.edit",
+  priority: "items.edit",
+  assignee: "items.assign",
+  labels: "items.edit",
+  dueDate: "items.edit",
+};
+
+async function currentValue(tx: Transaction, item: ItemRow, field: EditableField): Promise<unknown> {
+  switch (field) {
+    case "summary":
+      return item.summary;
+    case "description":
+      return readRichText(item.descriptionSchema, item.description);
+    case "type":
+      return item.itemTypeId;
+    case "priority":
+      return item.priorityId;
+    case "assignee":
+      return item.assigneeUserId;
+    case "dueDate":
+      return item.dueDate;
+    case "labels":
+      return (
+        await tx
+          .select({ label: workItemLabels.label })
+          .from(workItemLabels)
+          .where(eq(workItemLabels.itemId, item.id))
+          .orderBy(asc(sql`lower(${workItemLabels.label})`))
+      ).map((row) => row.label);
+  }
+}
+
+export type FieldSaveResult = { outcome: "saved" } | { outcome: "conflict"; current: unknown };
+
+/**
+ * Saves one field. The browser sends the value it last showed; if someone else has changed the
+ * field since, nothing is saved and the current value comes back (2.9, D15). Saves to different
+ * fields don't conflict.
+ */
+export async function updateItemField(
+  database: Database,
+  actor: Actor | null,
+  input: { itemId: string; field: EditableField; shown: unknown; value: unknown },
+): Promise<FieldSaveResult> {
+  return withTransaction(database, async (tx) => {
+    const { user, item, project, level } = await requireItemPermission(
+      tx,
+      actor,
+      { id: input.itemId },
+      FIELD_PERMISSION[input.field],
+      { lock: true },
+    );
+    const current = await currentValue(tx, item, input.field);
+    if (!sameFieldValue(input.field, input.shown, current)) {
+      return { outcome: "conflict", current };
+    }
+
+    const invalid = () => new AppError("validation_failed");
+    const value = input.value;
+    const changes: Partial<typeof workItems.$inferInsert> = {};
+    let next: unknown;
+    switch (input.field) {
+      case "summary": {
+        next = typeof value === "string" ? normalizeSummary(value) : null;
+        if (!next) throw invalid();
+        changes.summary = next as string;
+        break;
+      }
+      case "description": {
+        next = parseDescription(value);
+        changes.description = next;
+        changes.descriptionSchema = next ? CONTENT_SCHEMA : null;
+        break;
+      }
+      case "type": {
+        const [type] = (await enabledTypes(tx, project.id)).filter((t) => t.id === value);
+        if (!type || !mayChangeType(level, type.level)) throw invalid();
+        next = type.id;
+        changes.itemTypeId = type.id;
+        break;
+      }
+      case "priority": {
+        const [priority] = (await priorityList(tx, project.organizationId)).filter(
+          (p) => p.id === value,
+        );
+        if (!priority) throw invalid();
+        next = priority.id;
+        changes.priorityId = priority.id;
+        break;
+      }
+      case "assignee": {
+        if (value !== null && typeof value !== "string") throw invalid();
+        if (value) await assertAssignable(tx, item.id, value);
+        next = value;
+        changes.assigneeUserId = value;
+        break;
+      }
+      case "dueDate": {
+        if (value !== null && typeof value !== "string") throw invalid();
+        next = value === null ? null : normalizeDueDate(value);
+        if (value !== null && !next) throw invalid();
+        changes.dueDate = next as string | null;
+        break;
+      }
+      case "labels": {
+        next = Array.isArray(value) ? normalizeLabels(value.map(String)) : null;
+        if (!next) throw invalid();
+        break;
+      }
+    }
+    if (sameFieldValue(input.field, next, current) && input.field !== "labels") {
+      return { outcome: "saved" };
+    }
+    if (input.field === "labels") {
+      // A change of case alone is still a change people may want.
+      if (JSON.stringify(next) === JSON.stringify(current)) return { outcome: "saved" };
+      await replaceLabels(tx, item.id, next as string[]);
+    }
+    await tx
+      .update(workItems)
+      .set({ ...changes, version: sql`${workItems.version} + 1`, updatedAt: sql`now()` })
+      .where(eq(workItems.id, item.id));
+    const entry: HistoryEntry = { field: input.field, from: current, to: next };
+    await writeHistory(tx, item, user.id, [entry]);
+    await announceItemChange(tx, {
+      projectId: project.id,
+      itemId: item.id,
+      parentId: item.parentId,
+      change: "updated",
+    });
+    return { outcome: "saved" };
+  });
+}
+
+/**
+ * People who can browse the project, by name, for mentions and restrictions: for anyone who may
+ * create or edit items there (D7). Name only, at most 10.
+ */
+export async function findProjectPeople(
+  database: Database,
+  actor: Actor | null,
+  input: { projectId: string; query: string },
+) {
+  return withTransaction(database, async (tx) => {
+    const { project, permissions } = await requireProjectPermission(
+      tx,
+      actor,
+      { id: input.projectId },
+      "project.browse",
+    );
+    if (!permissions.has("items.edit") && !permissions.has("items.create")) {
+      throw new AppError("forbidden");
+    }
+    const pattern = searchPattern(input.query);
+    if (!pattern) return [];
+    return tx
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(
+        and(
+          eq(users.organizationId, project.organizationId),
+          eq(users.status, "active"),
+          sql`lower(${users.name}) like ${pattern}`,
+          holdsOnProject(sql`${users.id}`, project.id, "project.browse"),
+        ),
+      )
+      .orderBy(asc(sql`lower(${users.name})`), asc(users.id))
+      .limit(10);
+  });
+}
+
+/**
+ * People who can be assigned, by name: they hold "be assigned", and for an existing item can see it
+ * (D6, D7). For anyone who may assign. Name only, at most 10.
+ */
+export async function findAssignees(
+  database: Database,
+  actor: Actor | null,
+  input: { projectId: string; itemId?: string; query: string },
+) {
+  return withTransaction(database, async (tx) => {
+    const { project } = input.itemId
+      ? await requireItemPermission(tx, actor, { id: input.itemId }, "items.assign")
+      : await requireProjectPermission(tx, actor, { id: input.projectId }, "items.assign");
+    if (project.id !== input.projectId) throw new AppError("not_found");
+    const pattern = searchPattern(input.query);
+    if (!pattern) return [];
+    return tx
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(
+        and(
+          eq(users.organizationId, project.organizationId),
+          eq(users.status, "active"),
+          sql`lower(${users.name}) like ${pattern}`,
+          input.itemId
+            ? holdsOnItem(sql`${users.id}`, input.itemId, "items.be-assigned")
+            : holdsOnProject(sql`${users.id}`, project.id, "items.be-assigned"),
+        ),
+      )
+      .orderBy(asc(sql`lower(${users.name})`), asc(users.id))
+      .limit(10);
+  });
+}
+
+/** Labels already used in the project, only from items the reader can view (D5). */
+export async function suggestLabels(
+  database: Database,
+  actor: Actor | null,
+  input: { projectId: string; prefix: string },
+) {
+  return withTransaction(database, async (tx) => {
+    const { user, project } = await requireProjectPermission(
+      tx,
+      actor,
+      { id: input.projectId },
+      "project.browse",
+    );
+    const prefix = `${input.prefix.trim().toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+    const rows = await tx
+      .selectDistinctOn([sql`lower(${workItemLabels.label})`], { label: workItemLabels.label })
+      .from(workItemLabels)
+      .innerJoin(workItems, eq(workItems.id, workItemLabels.itemId))
+      .where(
+        and(
+          eq(workItems.projectId, project.id),
+          sql`lower(${workItemLabels.label}) like ${prefix}`,
+          itemFilter(user.id, "project.browse", project.id),
+        ),
+      )
+      .orderBy(sql`lower(${workItemLabels.label})`, asc(workItemLabels.label))
+      .limit(20);
+    return rows.map((row) => row.label);
+  });
+}

@@ -4,14 +4,9 @@ import { accountNotices } from "@/db/schema";
 import { writeOutboxEvent } from "@/infrastructure/outbox/write-outbox-event";
 import type { Transaction } from "@/infrastructure/transactions/with-transaction";
 
-export const NOTICE_KINDS = [
-  "reset_link_created",
-  "two_step_removed",
-  "email_changed",
-  "password_reset",
-  "admin_self_granted",
-] as const;
-export type NoticeKind = (typeof NOTICE_KINDS)[number];
+import { NOTICE_KINDS, type NoticeKind } from "./notice-kinds";
+
+export { NOTICE_KINDS, type NoticeKind };
 
 const userId = z.uuid();
 

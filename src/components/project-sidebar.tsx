@@ -1,11 +1,11 @@
 "use client";
 
-import { LayoutDashboard, Settings } from "lucide-react";
+import { LayoutDashboard, ListTodo, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-/** A project's screens, with the current one marked (Phase 4). Phase 5 adds items. */
+/** A project's screens, with the current one marked (Phase 4, Phase 5). */
 export function ProjectSidebar({
   projectKey,
   header,
@@ -19,6 +19,12 @@ export function ProjectSidebar({
   const base = `/projects/${projectKey}`;
   const places = [
     { href: base, label: "Summary", Icon: LayoutDashboard, current: pathname === base },
+    {
+      href: `${base}/items`,
+      label: "Items",
+      Icon: ListTodo,
+      current: pathname.startsWith(`${base}/items`) || pathname.startsWith(`/items/${projectKey}-`),
+    },
     ...(mayAdminister
       ? [
           {

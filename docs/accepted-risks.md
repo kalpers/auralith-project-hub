@@ -8,10 +8,19 @@ Risks accepted in Auralith Knowledge Hub don't carry over. Where ported code bri
 
 | | |
 |---|---|
-| Scope | Phase 2, C4. An organization admin can make a password reset link and remove two-step sign-in, so they can sign in as a user and act as them. Without email they could also dismiss the user's notices. By changing the email address first, they could redirect emailed notices. From Phase 4 (C8), this includes the user's projects: signed in as the user, the admin sees and changes the projects, SBUs and groups that user can, with the user's project roles. |
-| Decision | Accepted by the owner, 2026-12-02 (Phase 2 plan). Reviewed for projects and kept, with the scope above and no new controls, 2026-12-02 (Phase 4 plan, C8). |
+| Scope | Phase 2, C4. An organization admin can make a password reset link and remove two-step sign-in, so they can sign in as a user and act as them. Without email they could also dismiss the user's notices. By changing the email address first, they could redirect emailed notices. From Phase 4 (C8), this includes the user's projects: signed in as the user, the admin sees and changes the projects, SBUs and groups that user can, with the user's project roles. From Phase 5 (C7), it includes the user's work items, among them restricted items the user is allowed into: the admin can read and change them, restrict them and answer access requests as the user. |
+| Decision | Accepted by the owner, 2026-12-02 (Phase 2 plan). Reviewed for projects and kept, with the scope above and no new controls, 2026-12-02 (Phase 4 plan, C8). Reviewed for work items and kept, with no new controls, 2026-12-02 (Phase 5 plan, C7). |
 | Controls | Every step is audited, and the runtime database role can't change or remove audit rows. The user gets an in-app notice, and an email when email is on, for a reset link, two-step removal, an email address change and a password reset. A reset keeps two-step sign-in and ends the user's sessions. Links work once and expire. Organization admins still get no access to project work through this role; once projects exist (Phase 4), an admin signed in as a user sees what that user can see. Until the audit viewer (Phase 20), the audit rows are visible only in the database. |
-| Review triggers | Work items (Phase 5), the audit viewer (Phase 20), SSO, any new admin action on accounts, or a report of misuse. |
+| Review triggers | Comments, attachments and notifications on items (Phases 11 to 13), the audit viewer (Phase 20), SSO, any new admin action on accounts, or a report of misuse. |
+
+## ITEMS-001: Sequential item keys show that a number exists
+
+| | |
+|---|---|
+| Scope | Phase 5, C8. Item numbers are sequential and never reused (2.2), so someone who can see `WEB-7` and `WEB-9` can infer that `WEB-8` exists, even when it is restricted or in a project they can't browse. Nothing else about it can be learned. |
+| Decision | Accepted by the owner, 2026-12-02 (Phase 5 plan, C8). |
+| Controls | Every response for a hidden item is identical to a missing one: the item screen, its live stream, every command, and Request access, which always gives the same answer and is limited to 20 open requests per person (D4, D25). Lists, counts, label suggestions and live events include only items the reader can view. The permission matrix compares hidden and missing responses exactly. |
+| Review triggers | Search, filters or exports (Phase 14), moving items between projects and key redirects (Phase 18), or any new place an item key or number is shown. |
 
 ## DEV-001: Moderate findings in development tools
 

@@ -3,16 +3,26 @@ import { closeDatabase, getDatabase } from "../../src/db";
 import {
   groupMemberships,
   groups,
+  itemAccessRequests,
+  itemTypes,
   organizationRoleAssignments,
   organizations,
+  priorities,
   projectRoleGrants,
   projectRolePermissions,
   projects,
   sbuMemberships,
   sbus,
   users,
+  workItemRestrictionMembers,
+  workItemRestrictions,
+  workItems,
 } from "../../src/db/schema";
 import { ROLE_DEFAULTS } from "../../src/modules/permissions/project-permissions";
+import { and, eq } from "drizzle-orm";
+
+import type { BuiltInType } from "../../src/modules/work-items/item-rules";
+import { applyTemplateTypes } from "../../src/modules/work-items/item-types";
 import { ensureOrganization } from "../../src/modules/organization/ensure-organization";
 import { hashPassword } from "../../src/modules/auth/password-hash";
 
@@ -76,6 +86,85 @@ async function main() {
   await database
     .insert(projectRolePermissions)
     .values(ROLE_DEFAULTS.member.map((permission) => ({ projectId: project.id, role: "member" as const, permission })));
+  await database.transaction((tx) =>
+    applyTemplateTypes(tx, { id: project.id, organizationId, template: "scrum" }),
+  );
+  // An item with a formatted description and a subtask, and a restricted item Pat has asked to see.
+  const typeId = async (builtIn: BuiltInType) =>
+    (
+      await database
+        .select({ id: itemTypes.id })
+        .from(itemTypes)
+        .where(and(eq(itemTypes.organizationId, organizationId), eq(itemTypes.builtIn, builtIn)))
+    )[0].id;
+  const [medium] = await database
+    .select({ id: priorities.id })
+    .from(priorities)
+    .where(and(eq(priorities.organizationId, organizationId), eq(priorities.name, "Medium")));
+  const description = {
+    type: "doc",
+    content: [
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Steps" }] },
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Check the " },
+          { type: "text", marks: [{ type: "bold" }], text: "tide tables" },
+          { type: "text", text: " first." },
+        ],
+      },
+      {
+        type: "bulletList",
+        content: [
+          { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "Calibrate" }] }] },
+        ],
+      },
+    ],
+  };
+  const item = (number: number, values: Partial<typeof workItems.$inferInsert> = {}) => ({
+    organizationId,
+    projectId: project.id,
+    number,
+    itemTypeId: "",
+    summary: `Survey form ${number}`,
+    priorityId: medium.id,
+    reporterUserId: adminId,
+    ...values,
+  });
+  const [first] = await database
+    .insert(workItems)
+    .values(
+      item(1, {
+        itemTypeId: await typeId("story"),
+        summary: "Print the shoreline survey forms",
+        description,
+        descriptionSchema: 1,
+        assigneeUserId: userId,
+        dueDate: "2027-01-15",
+      }),
+    )
+    .returning({ id: workItems.id });
+  await database
+    .insert(workItems)
+    .values(item(2, { itemTypeId: await typeId("subtask"), summary: "Order paper", parentId: first.id }));
+  const [hidden] = await database
+    .insert(workItems)
+    .values(item(3, { itemTypeId: await typeId("bug"), summary: "Private survey notes" }))
+    .returning({ id: workItems.id });
+  await database.update(projects).set({ itemCounter: 3 }).where(eq(projects.id, project.id));
+  await database
+    .insert(workItemRestrictions)
+    .values({ organizationId, itemId: hidden.id, setByUserId: adminId });
+  await database
+    .insert(workItemRestrictionMembers)
+    .values({ organizationId, itemId: hidden.id, userId: adminId });
+  await database.insert(itemAccessRequests).values({
+    organizationId,
+    projectId: project.id,
+    itemId: hidden.id,
+    requesterUserId: userId,
+    note: "I write the survey reports.",
+  });
   console.log(
     JSON.stringify({ adminId, userId, sbuId: sbu.id, groupId: group.id, projectKey: project.key }),
   );

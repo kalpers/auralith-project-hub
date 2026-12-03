@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Database } from "@/db";
 import * as schema from "@/db/schema";
 import { ensureOrganization } from "@/modules/organization/ensure-organization";
+import { BUILT_IN_TYPES, DEFAULT_PRIORITIES } from "@/modules/work-items/item-rules";
 
 import { migrateTestDatabase, prepareTestDatabase, siblingTestDatabase } from "../../helpers/test-database";
 
@@ -44,9 +45,13 @@ it("applies migrations to an empty database, and nothing the second time", async
     "group_memberships",
     "groups",
     "idempotency_keys",
+    "item_access_requests",
+    "item_types",
     "organization_role_assignments",
     "organizations",
     "outbox_events",
+    "priorities",
+    "project_item_types",
     "project_role_grants",
     "project_role_permissions",
     "projects",
@@ -56,6 +61,11 @@ it("applies migrations to an empty database, and nothing the second time", async
     "two_step_recovery_codes",
     "user_sessions",
     "users",
+    "work_item_history",
+    "work_item_labels",
+    "work_item_restriction_members",
+    "work_item_restrictions",
+    "work_items",
   ]);
   await migrateTestDatabase(urls.ownerUrl);
   expect(await state()).toEqual(before);
@@ -78,4 +88,26 @@ it("seeds one organization and one audit row, at once and again", async () => {
     targetId: organization.id,
     details: {},
   });
+});
+
+it("seeds the built-in item types and the priorities with the organization (D1, C4)", async () => {
+  const [organization] = await database.select().from(schema.organizations);
+  const types = await database
+    .select({ builtIn: schema.itemTypes.builtIn, name: schema.itemTypes.name, level: schema.itemTypes.level })
+    .from(schema.itemTypes);
+  expect(types.map((type) => type.builtIn).sort()).toEqual(
+    BUILT_IN_TYPES.map((type) => type.builtIn).sort(),
+  );
+  for (const type of BUILT_IN_TYPES) {
+    expect(types).toContainEqual({ builtIn: type.builtIn, name: type.name, level: type.level });
+  }
+  const priorities = await database
+    .select({ name: schema.priorities.name, rank: schema.priorities.rank, organizationId: schema.priorities.organizationId })
+    .from(schema.priorities);
+  expect(priorities.sort((a, b) => a.rank - b.rank).map((priority) => priority.name)).toEqual([
+    ...DEFAULT_PRIORITIES,
+  ]);
+  expect(new Set(priorities.map((priority) => priority.organizationId))).toEqual(
+    new Set([organization.id]),
+  );
 });

@@ -8,6 +8,7 @@ import {
   projects,
   sbuMemberships,
   users,
+  workItemRestrictionMembers,
 } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { updateVersioned } from "@/infrastructure/transactions/update-versioned";
@@ -155,6 +156,10 @@ export async function deleteGroup(
   await withTransaction(database, async (tx) => {
     const { group } = await requireManagedGroup(tx, actor, groupId, { lock: true });
     await tx.delete(projectRoleGrants).where(eq(projectRoleGrants.groupId, group.id));
+    // Leaving a restriction narrows who sees an item, never widens it (Phase 5 D21).
+    await tx
+      .delete(workItemRestrictionMembers)
+      .where(eq(workItemRestrictionMembers.groupId, group.id));
     await tx.delete(groupMemberships).where(eq(groupMemberships.groupId, group.id));
     await tx.delete(groups).where(eq(groups.id, group.id));
     await audit(tx, actor!, group, "groups.deleted", {});

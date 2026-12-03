@@ -35,14 +35,21 @@ function screens(): Record<string, string> {
     "/": "/",
     "/account": "/account",
     "/admin/groups": "/admin/groups",
+    "/admin/item-types": "/admin/item-types",
     "/admin/settings": "/admin/settings",
     "/admin/users": "/admin/users",
     "/admin/users/[userId]": `/admin/users/${ids.userId}`,
     "/groups/[groupId]": `/groups/${ids.groupId}`,
     "/invitation": "/invitation",
+    "/items/[key]": `/items/${ids.projectKey}-1`,
     "/projects": "/projects",
     "/projects/[key]": `/projects/${ids.projectKey}`,
+    "/projects/[key]/items": `/projects/${ids.projectKey}/items`,
+    "/projects/[key]/items/new": `/projects/${ids.projectKey}/items/new`,
     "/projects/[key]/settings": `/projects/${ids.projectKey}/settings`,
+    "/projects/[key]/settings/item-types": `/projects/${ids.projectKey}/settings/item-types`,
+    "/projects/[key]/settings/requests": `/projects/${ids.projectKey}/settings/requests`,
+    "/projects/[key]/settings/restricted": `/projects/${ids.projectKey}/settings/restricted`,
     "/reset": "/reset",
     "/reset/complete": "/reset/complete",
     "/sbus": "/sbus",
@@ -110,6 +117,17 @@ for (const mode of ["light", "dark"] as const) {
       await expectAccessible(page, `${route} (${mode})`);
       await snap(page, route.replace(/^\//, "").replace(/[[\]/]+/g, "_") || "home", mode);
     }
+    // An item address that shows nothing, with Request access (Phase 5 D25).
+    await person.goto(`/items/${ids.projectKey}-999`);
+    await expect(person.getByRole("heading", { level: 1, name: "Item not found" })).toBeVisible();
+    await expectAccessible(person, `item not found (${mode})`);
+    await snap(person, "item-not-found", mode);
+    // The description editor open, with its toolbar.
+    await person.goto(`/items/${ids.projectKey}-1`);
+    await person.getByRole("button", { name: "Edit description" }).click();
+    await expect(person.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+    await expectAccessible(person, `description editor (${mode})`);
+    await snap(person, "item-editor", mode);
     // The person menu open, with its appearance choice and administration links.
     await person.goto("/admin/users");
     await person.getByRole("button", { name: /^Your account, / }).click();
@@ -202,6 +220,7 @@ test("the chosen appearance is kept on the account, and the sidebar can be hidde
 test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)", async ({
   browser,
 }) => {
+  test.setTimeout(120_000);
   const context = await browser.newContext({
     viewport: { width: 320, height: 640 },
     hasTouch: true,
@@ -220,6 +239,13 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     "/projects",
     `/projects/${ids.projectKey}`,
     `/projects/${ids.projectKey}/settings`,
+    `/projects/${ids.projectKey}/items`,
+    `/projects/${ids.projectKey}/items/new`,
+    `/items/${ids.projectKey}-1`,
+    `/items/${ids.projectKey}-999`,
+    `/projects/${ids.projectKey}/settings/restricted`,
+    `/projects/${ids.projectKey}/settings/requests`,
+    "/admin/item-types",
     `/sbus/${ids.sbuId}`,
     `/groups/${ids.groupId}`,
   ]) {

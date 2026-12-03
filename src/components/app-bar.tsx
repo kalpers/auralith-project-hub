@@ -1,4 +1,4 @@
-import { Building2, FolderKanban, Settings, UserRound, Users, UsersRound } from "lucide-react";
+import { Building2, FolderKanban, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { AppearanceChoice } from "./appearance-choice";
@@ -20,6 +20,7 @@ const ICONS = {
   "/admin/users": Users,
   "/sbus": Building2,
   "/admin/groups": UsersRound,
+  "/admin/item-types": Shapes,
   "/admin/settings": Settings,
 };
 

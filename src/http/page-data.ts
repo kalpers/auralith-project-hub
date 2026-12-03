@@ -15,6 +15,16 @@ import {
   listProjects,
 } from "@/modules/projects/projects";
 import { getSbu, listSbuMembers, listSbus, reviewSbuAccess } from "@/modules/sbus/sbus";
+import { listProjectAccessRequests } from "@/modules/work-items/access-requests";
+import { LIST_SORTS, parseItemKey, type ListSort } from "@/modules/work-items/item-rules";
+import { getProjectItemTypes, listItemTypes } from "@/modules/work-items/item-types";
+import { getItemRestriction, listRestrictedItems } from "@/modules/work-items/restrictions";
+import {
+  getCreateItemOptions,
+  getItem,
+  listItemHistory,
+  listProjectItems,
+} from "@/modules/work-items/work-items";
 
 import { loadForPage } from "./current-actor";
 
@@ -82,12 +92,19 @@ export function pageKey(value: string): string {
 }
 
 export const loadProjectPage = (actor: Actor, key: string) =>
-  loadForPage(() => getProject(getDatabase(), actor, key));
+  loadForPage(async () => ({
+    project: await getProject(getDatabase(), actor, key),
+    recent: await listProjectItems(getDatabase(), actor, {
+      projectKey: key,
+      sort: "updated",
+      descending: true,
+      page: 1,
+    }),
+  }));
 
 export const loadProjectSettingsPage = (actor: Actor, key: string, find: string) =>
   loadForPage(async () => {
-    const project = await getProject(getDatabase(), actor, key);
-    if (!project.permissions.includes("project.administer")) throw new AppError("not_found");
+    const project = await administeredProject(actor, key);
     return {
       project,
       access: await getProjectAccess(getDatabase(), actor, project.id),
@@ -106,3 +123,78 @@ export function pageId(value: string): string {
 export function pageText(value: string | string[] | undefined, max = 100): string {
   return typeof value === "string" ? value.slice(0, max) : "";
 }
+
+/** A project's settings screen: only for people who administer it. */
+async function administeredProject(actor: Actor, key: string) {
+  const project = await getProject(getDatabase(), actor, key);
+  if (!project.permissions.includes("project.administer")) throw new AppError("not_found");
+  // The count shown on the Requests tab.
+  const openRequests = (await listProjectAccessRequests(getDatabase(), actor, project.id)).length;
+  return { ...project, openRequests };
+}
+
+/** Sort and page from the address; anything unknown falls back to the defaults. */
+export function pageSort(
+  sort: string | string[] | undefined,
+  order: string | string[] | undefined,
+  page: string | string[] | undefined,
+): { sort: ListSort; descending: boolean; page: number } {
+  const chosen = LIST_SORTS.find((candidate) => candidate === sort);
+  return {
+    sort: chosen ?? "key",
+    descending: chosen ? order === "desc" : true,
+    page: typeof page === "string" && /^\d{1,6}$/.test(page) ? Number(page) : 1,
+  };
+}
+
+export const loadItemsPage = (actor: Actor, key: string, list: ReturnType<typeof pageSort>) =>
+  loadForPage(async () => ({
+    project: await getProject(getDatabase(), actor, key),
+    list: await listProjectItems(getDatabase(), actor, { projectKey: key, ...list }),
+  }));
+
+export const loadCreateItemPage = (actor: Actor, key: string, parentKey: string) =>
+  loadForPage(async () => {
+    const parent = parentKey ? parseItemKey(parentKey) : null;
+    if (parentKey && !parent) throw new AppError("not_found");
+    return {
+      project: await getProject(getDatabase(), actor, key),
+      options: await getCreateItemOptions(getDatabase(), actor, {
+        projectKey: key,
+        parent: parent ?? undefined,
+      }),
+    };
+  });
+
+export const loadItemPage = (actor: Actor, key: { projectKey: string; number: number }) =>
+  loadForPage(async () => {
+    const item = await getItem(getDatabase(), actor, key);
+    return {
+      item,
+      history: await listItemHistory(getDatabase(), actor, item.id),
+      restriction: item.permissions.includes("items.edit")
+        ? await getItemRestriction(getDatabase(), actor, item.id)
+        : null,
+    };
+  });
+
+export const loadProjectItemTypesPage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    const project = await administeredProject(actor, key);
+    return { project, types: await getProjectItemTypes(getDatabase(), actor, project.id) };
+  });
+
+export const loadRestrictedItemsPage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    const project = await administeredProject(actor, key);
+    return { project, items: await listRestrictedItems(getDatabase(), actor, project.id) };
+  });
+
+export const loadAccessRequestsPage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    const project = await administeredProject(actor, key);
+    return { project, requests: await listProjectAccessRequests(getDatabase(), actor, project.id) };
+  });
+
+export const loadItemTypesPage = (actor: Actor) =>
+  loadForPage(() => listItemTypes(getDatabase(), actor));
