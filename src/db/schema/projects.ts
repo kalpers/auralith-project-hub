@@ -13,6 +13,7 @@ import {
 
 import {
   ADJUSTABLE_ROLES,
+  ESTIMATE_UNITS,
   PROJECT_COLORS,
   PROJECT_ROLES,
   PROJECT_TEMPLATES,
@@ -45,6 +46,8 @@ export const projects = pgTable(
     color: text("color", { enum: PROJECT_COLORS }).notNull(),
     // Applied by the phases that build workflows, item types, boards and sprints (Phase 4 C3).
     template: text("template", { enum: PROJECT_TEMPLATES }).notNull(),
+    /** Story points or hours (5.5, Phase 8 D15). */
+    estimateUnit: text("estimate_unit", { enum: ESTIMATE_UNITS }).notNull().default("points"),
     /** The last item number given out; never reused (2.2, Phase 5 D3). Not part of `version`. */
     itemCounter: integer("item_counter").notNull().default(0),
     version: integer("version").notNull().default(1),
@@ -65,6 +68,7 @@ export const projects = pgTable(
     check("projects_description_check", sql`length(${table.description}) <= 2000`),
     check("projects_color_check", sql`${table.color} in (${list(PROJECT_COLORS)})`),
     check("projects_template_check", sql`${table.template} in (${list(PROJECT_TEMPLATES)})`),
+    check("projects_estimate_unit_check", sql`${table.estimateUnit} in (${list(ESTIMATE_UNITS)})`),
   ],
 );
 

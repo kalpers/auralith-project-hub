@@ -11,15 +11,19 @@ import { openLiveTopic } from "@/modules/live-updates/live-hub";
 import type { Actor } from "@/modules/permissions/authorize";
 import * as requestsModule from "@/modules/work-items/access-requests";
 import * as typesModule from "@/modules/work-items/item-types";
+import * as sprintsModule from "@/modules/sprints/sprints";
 import * as restrictionsModule from "@/modules/work-items/restrictions";
 import * as itemsModule from "@/modules/work-items/work-items";
 import * as workflowsModule from "@/modules/workflows/workflows";
+import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
+import * as planItemsModule from "@/workflows/plan-items";
 import * as transitionModule from "@/workflows/transition-item";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
 import { createTestItem } from "../../helpers/items";
 import { createGroupRow, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
+import { planInto, startTestSprint } from "../../helpers/sprints";
 
 /** A move from a status the item isn't in, so an allowed call is refused as stale and moves nothing. */
 const staleMove = (itemId: string) => (actor: Actor | null) =>
@@ -42,7 +46,8 @@ const staleDrop = (itemId: string) => (actor: Actor | null) =>
   });
 
 /**
- * Phase 5's permission matrix, with Phase 6's workflow operations and Phase 7's boards: every work item operation, for Phase 4's actors plus a member outside
+ * Phase 5's permission matrix, with Phase 6's workflow operations, Phase 7's boards and Phase 8's
+ * backlog and sprints: every work item operation, for Phase 4's actors plus a member outside
  * a restriction (Phase 5 Tests). "allowed" means authorization passed; the arguments are chosen so an
  * allowed call changes little or fails afterwards with a conflict or a validation error.
  */
@@ -79,6 +84,8 @@ let typeId: string;
 let typeName: string;
 let owningSbuId: string;
 let setterId: string;
+let plannedSprintId: string;
+let activeSprintId: string;
 
 const SIGNED_IN: Who[] = who.slice(5) as Who[];
 const BROWSERS: Who[] = [
@@ -106,10 +113,14 @@ const everyone: Rule = { allowed: SIGNED_IN, refusal: "forbidden" };
 const browse: Rule = { allowed: BROWSERS, refusal: "not_found" };
 const members: Rule = { allowed: MEMBERS, refusal: "not_found", visible: BROWSERS };
 const administer: Rule = { allowed: ADMINISTRATORS, refusal: "not_found", visible: BROWSERS };
+/** "Manage sprints" is an administrator's by default (Phase 8 D4). */
+const sprintManagers: Rule = administer;
 const typeManagers: Rule = { allowed: ["organization admin"], refusal: "forbidden" };
 const restricted: Rule = { allowed: IN_RESTRICTION, refusal: "not_found" };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
+
+const backlogView = { filters: [], text: "", rows: 100 };
 
 /** A fresh open request on the restricted item, from someone who can't see it. */
 async function openRequest(): Promise<string> {
@@ -292,6 +303,74 @@ const operations: Record<string, Operation> = {
     run: (actor) =>
       boardsModule.saveBoardSettings(db(), actor, { projectId, expectedVersion: 0, settings: {} }),
   },
+  getBoardCard: {
+    rule: browse,
+    run: (actor) =>
+      boardsModule.getBoardCard(db(), actor, { projectKey, filters: [], cards: 100, itemId }),
+  },
+  getBacklog: {
+    rule: browse,
+    run: (actor) => sprintsModule.getBacklog(db(), actor, { projectKey, view: backlogView }),
+  },
+  getBacklogRow: {
+    rule: browse,
+    run: (actor) => sprintsModule.getBacklogRow(db(), actor, { projectKey, itemId, view: backlogView }),
+  },
+  createSprint: {
+    rule: sprintManagers,
+    // A name with a control character, so an allowed call is refused as invalid.
+    run: (actor) => sprintsModule.createSprint(db(), actor, { projectId, name: "Bad\u0007name" }),
+  },
+  // Version -1 never matches, so an allowed call is a conflict and changes nothing.
+  updateSprint: {
+    rule: sprintManagers,
+    run: (actor) =>
+      sprintsModule.updateSprint(db(), actor, {
+        sprintId: plannedSprintId,
+        expectedVersion: -1,
+        details: { name: "X", goal: "", startDate: null, endDate: null },
+      }),
+  },
+  moveSprint: {
+    rule: sprintManagers,
+    run: (actor) =>
+      sprintsModule.moveSprint(db(), actor, { sprintId: plannedSprintId, expectedVersion: -1, direction: "up" }),
+  },
+  deleteSprint: {
+    rule: sprintManagers,
+    run: (actor) => sprintsModule.deleteSprint(db(), actor, { sprintId: plannedSprintId, expectedVersion: -1 }),
+  },
+  startSprint: {
+    rule: sprintManagers,
+    run: (actor) =>
+      sprintsModule.startSprint(db(), actor, {
+        sprintId: plannedSprintId,
+        expectedVersion: -1,
+        details: { name: "X", goal: "", startDate: "2026-12-01", endDate: "2026-12-14" },
+        requestKey: randomUUID(),
+      }),
+  },
+  completeSprint: {
+    rule: sprintManagers,
+    run: (actor) =>
+      completeSprintModule.completeSprint(db(), actor, {
+        sprintId: activeSprintId,
+        expectedVersion: -1,
+        destination: { kind: "backlog" },
+        requestKey: randomUUID(),
+      }),
+  },
+  planItems: {
+    rule: members,
+    // Into the sprint it is already in, so an allowed call changes nothing.
+    run: (actor) =>
+      planItemsModule.planItems(db(), actor, {
+        itemIds: [itemId],
+        sprintId: activeSprintId,
+        position: null,
+        requestKey: randomUUID(),
+      }),
+  },
   setProjectItemTypes: {
     rule: administer,
     // No standard type, so an allowed call is refused as invalid.
@@ -354,6 +433,16 @@ const restrictedOperations: Record<string, Operation> = {
   },
   transitionItem: { rule: restricted, run: (actor) => staleMove(restrictedId)(actor) },
   moveCard: { rule: restricted, run: (actor) => staleDrop(restrictedId)(actor) },
+  planItems: {
+    rule: restricted,
+    run: (actor) =>
+      planItemsModule.planItems(db(), actor, {
+        itemIds: [restrictedId],
+        sprintId: activeSprintId,
+        position: null,
+        requestKey: randomUUID(),
+      }),
+  },
 };
 
 function expected(person: Who, rule: Rule): Result {
@@ -434,6 +523,13 @@ beforeAll(async () => {
   restrictedRequestItem = (await createTestItem(owningMember.actor, projectId, { restriction: members }))
     .itemId;
 
+  // A planned sprint, and a running one holding the three items, so the Scrum board shows them
+  // (Phase 8 D16). Items made later stay in the backlog.
+  plannedSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
+  activeSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
+  await planInto(owningMember.actor, activeSprintId, [itemId, restrictedId, restrictedRequestItem]);
+  await startTestSprint(owningAdmin.actor, activeSprintId);
+
   const ended = await actorFor(plain.user);
   await db()
     .update(userSessions)
@@ -474,6 +570,15 @@ const notProtected = [
   "closeAnsweredRequests",
   "typeOrder",
   "writeRestriction",
+  "backlogColumn",
+  "sprintSummary",
+  "SprintRefusedError",
+  "requireSprint",
+  "sprintItemCount",
+  "lockSprintForPlanning",
+  "insertPlannedSprint",
+  "activeSprint",
+  "plannableSprints",
 ];
 
 it("covers every exported operation", () => {
@@ -486,6 +591,9 @@ it("covers every exported operation", () => {
     transitionModule,
     boardsModule,
     moveCardModule,
+    sprintsModule,
+    planItemsModule,
+    completeSprintModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -530,20 +638,36 @@ describe("lists agree with single checks (D22)", () => {
     expect(total).toBe(items.length);
   });
 
-  it.each(BROWSERS)("the board for %s", async (person) => {
-    const view = await boardsModule.getBoard(db(), actors[person], { projectKey, filters: [], cards: 100 });
+  it.each(BROWSERS)("the board and the backlog for %s", async (person) => {
+    const actor = actors[person];
+    const view = await boardsModule.getBoard(db(), actor, { projectKey, filters: [], cards: 100 });
     const shown = new Set(view.cards.map((card) => card.id));
     expect(shown.has(restrictedId)).toBe(IN_RESTRICTION.includes(person));
     expect(shown.has(itemId)).toBe(true);
-    const { items } = await itemsModule.listProjectItems(db(), actors[person], {
+    const { items } = await itemsModule.listProjectItems(db(), actor, {
       projectKey,
       sort: "key",
       descending: false,
       page: 1,
     });
-    // Every item here is a task in a mapped status, so the board and the list agree.
-    expect([...shown].sort()).toEqual(items.map((item) => item.id).sort());
-    expect(view.columns.reduce((total, column) => total + column.count, 0)).toBe(items.length);
+    // Every item here is an unfinished task, so the backlog holds exactly the list (Phase 8 D8),
+    // and the board exactly the running sprint's section of it (D16).
+    const backlog = await sprintsModule.getBacklog(db(), actor, { projectKey, view: backlogView });
+    expect(backlog.rows.map((row) => row.id).sort()).toEqual(items.map((item) => item.id).sort());
+    const inSprint = backlog.rows.filter((row) => row.section === activeSprintId).map((row) => row.id);
+    expect([...shown].sort()).toEqual(inSprint.sort());
+    expect(view.columns.reduce((total, column) => total + column.count, 0)).toBe(inSprint.length);
+    const sections = [...backlog.sprints.map((sprint) => sprint.totals.count), backlog.backlog.totals.count];
+    expect(sections.reduce((a, b) => a + b, 0)).toBe(items.length);
+    expect(backlog.sprints.find((sprint) => sprint.id === activeSprintId)?.totals.count).toBe(inSprint.length);
+
+    // A one-card or one-row read agrees too (D23).
+    for (const id of [itemId, restrictedId]) {
+      const card = await boardsModule.getBoardCard(db(), actor, { projectKey, filters: [], cards: 100, itemId: id });
+      expect(card.card?.id ?? null).toBe(shown.has(id) ? id : null);
+      const row = await sprintsModule.getBacklogRow(db(), actor, { projectKey, itemId: id, view: backlogView });
+      expect(row.row?.id ?? null).toBe(shown.has(id) ? id : null);
+    }
   });
 
   it("an admin's restricted list never shows a summary", async () => {
@@ -582,6 +706,13 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
     live: (actor, id) => openLiveTopic(db(), actor, { itemId: id }),
     transitionItem: (actor, id) => staleMove(id)(actor),
     moveCard: (actor, id) => staleDrop(id)(actor),
+    planItems: (actor, id) =>
+      planItemsModule.planItems(db(), actor, {
+        itemIds: [id],
+        sprintId: activeSprintId,
+        position: null,
+        requestKey: randomUUID(),
+      }),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(
@@ -604,6 +735,31 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
     expect(
       await error(() => itemsModule.getItem(db(), actors[person], { projectKey: "ZZZZZZZZZZ", number: 1 })),
     ).toEqual(hidden);
+  });
+
+  it.each(hiders)("%s: one card or backlog row (Phase 8 D23)", async (person) => {
+    const actor = actors[person];
+    const read = async (id: string) => {
+      const outcomeOf = async (run: () => Promise<unknown>) => {
+        try {
+          return await run();
+        } catch (caught) {
+          return caught instanceof AppError ? caught.code : caught;
+        }
+      };
+      return {
+        card: await outcomeOf(async () =>
+          (await boardsModule.getBoardCard(db(), actor, { projectKey, filters: [], cards: 100, itemId: id })).card,
+        ),
+        row: await outcomeOf(async () =>
+          (await sprintsModule.getBacklogRow(db(), actor, { projectKey, itemId: id, view: backlogView })).row,
+        ),
+      };
+    };
+    const hidden = await read(restrictedId);
+    expect(await read(randomUUID())).toEqual(hidden);
+    if (BROWSERS.includes(person)) expect(hidden).toEqual({ card: null, row: null });
+    else expect(hidden).toEqual({ card: "not_found", row: "not_found" });
   });
 
   it("removal from the SBU hides an item that was visible", async () => {

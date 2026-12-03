@@ -1,4 +1,5 @@
 import type {
+  EstimateUnit,
   ProjectPermission,
   ProjectRole,
   ProjectTemplate,
@@ -31,4 +32,10 @@ export const TEMPLATE_LABELS: Record<ProjectTemplate, { name: string; hint: stri
   scrum: { name: "Scrum", hint: "A board, a backlog and sprints" },
   kanban: { name: "Kanban", hint: "A board without sprints" },
   basic: { name: "Basic", hint: "A list of items only" },
+};
+
+/** How estimates are counted (5.5, Phase 8 D15). */
+export const ESTIMATE_UNIT_LABELS: Record<EstimateUnit, string> = {
+  points: "Story points",
+  hours: "Hours",
 };

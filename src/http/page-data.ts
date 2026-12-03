@@ -13,6 +13,7 @@ import {
   getProjectAccess,
   listLeadCandidates,
   listProjects,
+  projectHasBacklog,
 } from "@/modules/projects/projects";
 import { getSbu, listSbuMembers, listSbus, reviewSbuAccess } from "@/modules/sbus/sbus";
 import { listProjectAccessRequests } from "@/modules/work-items/access-requests";
@@ -21,6 +22,8 @@ import { getProjectItemTypes, listItemTypes } from "@/modules/work-items/item-ty
 import { parseBoardView } from "@/modules/boards/board-rules";
 import { getBoard, getBoardSettings } from "@/modules/boards/boards";
 import { getWorkflow } from "@/modules/workflows/workflows";
+import type { BacklogView } from "@/modules/sprints/sprint-rules";
+import { getBacklog } from "@/modules/sprints/sprints";
 import { getItemRestriction, listRestrictedItems } from "@/modules/work-items/restrictions";
 import {
   getCreateItemOptions,
@@ -216,3 +219,11 @@ export const loadBoardSettingsPage = (actor: Actor, key: string) =>
     const project = await administeredProject(actor, key);
     return { project, settings: await getBoardSettings(getDatabase(), actor, { projectKey: key }) };
   });
+
+/** Whether a project's sidebar links to a backlog (Phase 8 D19). False when it can't be browsed. */
+export const loadProjectHasBacklog = (actor: Actor, key: string) =>
+  projectHasBacklog(getDatabase(), actor, key);
+
+/** A backlog, with its quick filters, text and row count from the address (Phase 8 D12). */
+export const loadBacklogPage = (actor: Actor, key: string, view: BacklogView) =>
+  loadForPage(() => getBacklog(getDatabase(), actor, { projectKey: key, view }));

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { Database } from "@/db";
@@ -8,6 +8,7 @@ import {
   boards,
   itemTypes,
   priorities,
+  sprints,
   users,
   workflows,
   workflowStatuses,
@@ -174,21 +175,73 @@ async function requireBoard(tx: Transaction, projectId: string): Promise<BoardRo
   return board;
 }
 
+/**
+ * A Kanban backlog's column (5.6, Phase 8 D17): the board's first, with the column after it, where
+ * "Move to the board" takes an item. Null for a board with no columns.
+ */
+export async function backlogColumn(tx: Transaction, boardId: string) {
+  const [first, second] = await loadColumns(tx, boardId);
+  if (!first) return null;
+  return {
+    name: first.name,
+    statusIds: first.statusIds,
+    next: second ? { name: second.name, statusIds: second.statusIds } : null,
+  };
+}
+
 const assignee = alias(users, "assignee");
 const parent = alias(workItems, "parent");
+
+/**
+ * What the Scrum board's header and the completion question show (D6, D16): the sprint, the planned
+ * sprints unfinished items could go to, and how many of the reader's visible items are done and not
+ * (C2: hidden ones are never counted).
+ */
+export async function sprintSummary(
+  tx: Transaction,
+  userId: string,
+  projectId: string,
+  sprint: typeof sprints.$inferSelect,
+) {
+  const [counts] = await tx
+    .select({
+      done: sql<number>`(count(*) filter (where ${workflowStatuses.category} = 'done'))::int`,
+      unfinished: sql<number>`(count(*) filter (where ${workflowStatuses.category} <> 'done'))::int`,
+    })
+    .from(workItems)
+    .innerJoin(workflowStatuses, eq(workflowStatuses.id, workItems.statusId))
+    .where(and(eq(workItems.sprintId, sprint.id), itemFilter(userId, "project.browse", projectId)));
+  const planned = await tx
+    .select({ id: sprints.id, name: sprints.name })
+    .from(sprints)
+    .where(and(eq(sprints.projectId, projectId), eq(sprints.state, "planned"), isNull(sprints.deletedAt)))
+    .orderBy(asc(sprints.position), asc(sprints.createdAt));
+  return {
+    id: sprint.id,
+    name: sprint.name,
+    goal: sprint.goal,
+    startDate: sprint.startDate,
+    endDate: sprint.endDate,
+    version: sprint.version,
+    done: counts?.done ?? 0,
+    unfinished: counts?.unfinished ?? 0,
+    planned,
+  };
+}
+
+type BoardInput = { projectKey: string; filters: QuickFilter[]; cards: number };
 
 /**
  * A board for anyone who can browse its project (4.1 to 4.8): its columns, and as cards the items in
  * mapped statuses that the reader can view (`README.md` 6, D8). Epics aren't cards. Kanban boards
  * leave out Done items past the cutoff (4.7). Counts are of cards the reader can view, after the
  * cutoff and before quick filters (D18). Each column shows its first `cards` cards by rank.
+ *
+ * A Scrum board shows the active sprint's items and their subtasks, and none without an active
+ * sprint (Phase 8 D16). A Kanban board with a backlog leaves its first column to the backlog (D17).
+ * With `onlyItemId`, the same read limited to one card, for a live update (D23).
  */
-export async function getBoard(
-  database: Database,
-  actor: Actor | null,
-  input: { projectKey: string; filters: QuickFilter[]; cards: number },
-) {
-  return withTransaction(database, async (tx) => {
+async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput, onlyItemId?: string) {
     const { user, project, permissions } = await requireProjectPermission(
       tx,
       actor,
@@ -196,11 +249,24 @@ export async function getBoard(
       "project.browse",
     );
     const board = await requireBoard(tx, project.id);
-    const columns = await loadColumns(tx, board.id);
+    const allColumns = await loadColumns(tx, board.id);
+    const backlogEnabled = board.kind === "kanban" && board.backlogEnabled;
+    const columns = backlogEnabled ? allColumns.slice(1) : allColumns;
     const { statuses, transitions } = await loadWorkflow(tx, project.id);
     const live = statuses.filter((status) => !status.removed);
+    const [sprint] =
+      board.kind === "scrum"
+        ? await tx
+            .select()
+            .from(sprints)
+            .where(and(eq(sprints.projectId, project.id), eq(sprints.state, "active")))
+        : [];
 
     const days = board.kind === "kanban" ? board.hideDoneAfterDays : null;
+    // A subtask is in its parent's sprint (5.1, Phase 8 D2).
+    const inSprint = sprint
+      ? sql`coalesce((select p.sprint_id from work_items p where p.id = ${workItems.parentId}), ${workItems.sprintId}) = ${sprint.id}`
+      : sql`false`;
     const shown = and(
       eq(workItems.projectId, project.id),
       itemFilter(user.id, "project.browse", project.id),
@@ -208,10 +274,12 @@ export async function getBoard(
       days === null
         ? undefined
         : sql`not (${workflowStatuses.category} = 'done' and ${workItems.statusChangedAt} < now() - make_interval(days => ${days}::int))`,
+      board.kind === "scrum" ? inSprint : undefined,
     );
     const onBoard = and(
       eq(boardColumnStatuses.statusId, workItems.statusId),
       eq(boardColumnStatuses.boardId, board.id),
+      backlogEnabled && allColumns[0] ? ne(boardColumnStatuses.columnId, allColumns[0].id) : undefined,
     );
     const counted = await tx
       .select({ columnId: boardColumnStatuses.columnId, total: count() })
@@ -235,9 +303,6 @@ export async function getBoard(
         position: sql<number>`(row_number() over (partition by ${boardColumnStatuses.columnId} order by ${workItems.rank} collate "C"))::int`.as(
           "ranked_position",
         ),
-        matching: sql<number>`(count(*) over (partition by ${boardColumnStatuses.columnId}))::int`.as(
-          "ranked_matching",
-        ),
       })
       .from(workItems)
       .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
@@ -252,7 +317,6 @@ export async function getBoard(
         summary: workItems.summary,
         statusId: workItems.statusId,
         columnId: ranked.columnId,
-        matching: ranked.matching,
         typeName: itemTypes.name,
         typeIcon: itemTypes.icon,
         priorityId: priorities.id,
@@ -261,6 +325,8 @@ export async function getBoard(
         assigneeId: workItems.assigneeUserId,
         assigneeName: assignee.name,
         dueDate: workItems.dueDate,
+        estimate: workItems.estimate,
+        position: ranked.position,
         parentNumber: parent.number,
         hasLabels: sql<boolean>`exists (select 1 from work_item_labels l where l.item_id = ${workItems.id})`,
         hasDescription: sql<boolean>`${workItems.description} is not null`,
@@ -271,17 +337,37 @@ export async function getBoard(
       .innerJoin(priorities, eq(priorities.id, workItems.priorityId))
       .leftJoin(assignee, eq(assignee.id, workItems.assigneeUserId))
       .leftJoin(parent, eq(parent.id, workItems.parentId))
-      .where(sql`${ranked.position} <= ${input.cards}`)
+      .where(
+        and(sql`${ranked.position} <= ${input.cards}`, onlyItemId ? eq(workItems.id, onlyItemId) : undefined),
+      )
       .orderBy(asc(ranked.columnId), asc(ranked.position));
-    const matching = new Map(rows.map((row) => [row.columnId, row.matching]));
+    // Counted apart from the cards, so a one-card read still has every column's count.
+    const matchingRows = await tx
+      .select({ columnId: boardColumnStatuses.columnId, total: count() })
+      .from(workItems)
+      .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+      .innerJoin(workflowStatuses, eq(workflowStatuses.id, workItems.statusId))
+      .innerJoin(boardColumnStatuses, onBoard)
+      .where(and(shown, ...filters))
+      .groupBy(boardColumnStatuses.columnId);
+    const matching = new Map(matchingRows.map((row) => [row.columnId, row.total]));
 
     const byId = new Map(live.map((status) => [status.id, status]));
-    const placed = new Set(columns.flatMap((column) => column.statusIds));
+    const placed = new Set(allColumns.flatMap((column) => column.statusIds));
     return {
-      project: { id: project.id, key: project.key, name: project.name, color: project.color },
+      project: {
+        id: project.id,
+        key: project.key,
+        name: project.name,
+        color: project.color,
+        estimateUnit: project.estimateUnit,
+      },
       permissions: PROJECT_PERMISSIONS.filter((permission) => permissions.has(permission)),
       viewerId: user.id,
       board: { kind: board.kind, hideDoneAfterDays: days },
+      /** The Kanban backlog's column, which isn't on the board (D17). */
+      backlogColumn: backlogEnabled && allColumns[0] ? allColumns[0].name : null,
+      sprint: sprint && !onlyItemId ? await sprintSummary(tx, user.id, project.id, sprint) : null,
       columns: columns.map((column) => ({
         id: column.id,
         name: column.name,
@@ -307,6 +393,8 @@ export async function getBoard(
         assigneeId: row.assigneeId,
         assigneeName: row.assigneeName,
         dueDate: row.dueDate,
+        estimate: row.estimate,
+        position: row.position,
         parentKey: row.parentNumber === null ? null : formatItemKey(project.key, row.parentNumber),
         hasLabels: row.hasLabels,
         hasDescription: row.hasDescription,
@@ -322,6 +410,28 @@ export async function getBoard(
         requiredFields,
       })),
       cardsPerColumn: input.cards,
+    };
+}
+
+export async function getBoard(database: Database, actor: Actor | null, input: BoardInput) {
+  return withTransaction(database, async (tx) => readBoard(tx, actor, input));
+}
+
+/**
+ * One card, read again after a live update (D23), with every column's counts. The card is null when
+ * it isn't on this reader's board: hidden, missing, filtered out and past the cutoff alike.
+ */
+export async function getBoardCard(
+  database: Database,
+  actor: Actor | null,
+  input: BoardInput & { itemId: string },
+) {
+  return withTransaction(database, async (tx) => {
+    const { itemId, ...board } = input;
+    const view = await readBoard(tx, actor, board, itemId);
+    return {
+      card: view.cards[0] ?? null,
+      columns: view.columns.map(({ id, count, matching }) => ({ id, count, matching })),
     };
   });
 }
@@ -370,6 +480,7 @@ export async function getBoardSettings(
       board: {
         kind: board.kind,
         hideDoneAfterDays: board.hideDoneAfterDays,
+        backlogEnabled: board.backlogEnabled,
         version: board.version,
       },
       columns: columns.map(({ id, name, limit, statusIds }) => ({ id, name, limit, statusIds })),
@@ -406,7 +517,13 @@ export async function saveBoardSettings(
     const settings: BoardSettings = parsed.data;
     const { statuses } = await loadWorkflow(tx, project.id);
     const live = statuses.filter((status) => !status.removed);
-    if (validateBoard(settings, board.kind, live.map((status) => status.id)).length > 0) {
+    if (
+      validateBoard(
+        { ...settings, backlogEnabled: settings.backlogEnabled ?? board.backlogEnabled },
+        board.kind,
+        live.map((status) => status.id),
+      ).length > 0
+    ) {
       throw new AppError("validation_failed");
     }
 
@@ -443,7 +560,12 @@ export async function saveBoardSettings(
     }
     const [saved] = await tx
       .update(boards)
-      .set({ hideDoneAfterDays: settings.hideDoneAfterDays, version: sql`${boards.version} + 1` })
+      .set({
+        hideDoneAfterDays: settings.hideDoneAfterDays,
+        // Left as it was when a save doesn't say (Phase 8 D17).
+        backlogEnabled: settings.backlogEnabled ?? board.backlogEnabled,
+        version: sql`${boards.version} + 1`,
+      })
       .where(eq(boards.id, board.id))
       .returning({ version: boards.version });
 
@@ -460,6 +582,7 @@ export async function saveBoardSettings(
         columnsRemoved: removed.length,
         columnsKept: kept.length,
         statusesOffBoard: live.filter((status) => !placed.has(status.id)).length,
+        backlogEnabled: settings.backlogEnabled ?? board.backlogEnabled,
       },
     });
     await announceProjectChange(tx, { projectId: project.id, change: "board" });

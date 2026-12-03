@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { requirePageAccount } from "@/http/current-actor";
+import { loadProjectHasBacklog } from "@/http/page-data";
 import type { ProjectColor } from "@/modules/permissions/project-permissions";
 
 import { AdminSidebar } from "./admin-sidebar";
@@ -54,7 +55,7 @@ export async function Page({
   actions?: ReactNode;
   width?: keyof typeof WIDTHS;
 }) {
-  const { account } = await requirePageAccount();
+  const { actor, account } = await requirePageAccount();
   const content = (
     <main id="main" tabIndex={-1} className="px-4 py-6 outline-none sm:px-6 lg:px-10 lg:py-8">
       <div className={`mx-auto ${WIDTHS[width]}`}>
@@ -76,6 +77,7 @@ export async function Page({
 
   if (sidebar && sidebar !== "admin") {
     const { project } = sidebar;
+    const hasBacklog = await loadProjectHasBacklog(actor, project.key);
     return (
       <>
         <AppBar account={account} />
@@ -88,6 +90,7 @@ export async function Page({
               projectKey={project.key}
               mayAdminister={project.mayAdminister}
               hasBoard={project.board}
+              hasBacklog={hasBacklog}
               header={
                 <div className="flex items-center gap-2">
                   <ProjectAvatar projectKey={project.key} color={project.color} size={28} />

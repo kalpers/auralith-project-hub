@@ -6,8 +6,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { saveItemFieldAction, suggestLabelsAction } from "@/app/items/actions";
+import { planItemsAction } from "@/app/projects/sprint-actions";
+import type { EstimateUnit } from "@/modules/permissions/project-permissions";
 import type { RichText as Document } from "@/modules/work-items/content";
 import {
+  formatEstimate,
   MAX_SUMMARY,
   sameFieldValue,
   splitLabels,
@@ -592,3 +595,187 @@ export function DueDateField({
 }
 
 export { Detail };
+
+/** The estimate, in the project's unit (5.5, Phase 8 D14). */
+export function EstimateField({
+  itemId,
+  value,
+  unit,
+  mayEdit,
+}: {
+  itemId: string;
+  value: number | null;
+  unit: EstimateUnit;
+  mayEdit: boolean;
+}) {
+  const { save, message, setMessage, pending } = useFieldSave(itemId, "estimate");
+  const { baseline, setBaseline, editing, changedElsewhere } = useEditing<{ value: number | null }>(
+    "estimate",
+    { value },
+  );
+  const [draft, setDraft] = useState(value === null ? "" : String(value));
+  const inputId = useId();
+  const label = unit === "hours" ? "Estimate in hours" : "Estimate in story points";
+
+  const submit = async (next: string | null) => {
+    const result = await save(baseline!.value, next, true);
+    if (result.saved) setBaseline(null);
+    else if (result.current !== undefined) setBaseline({ value: result.current as number | null });
+  };
+
+  return (
+    <Detail label="Estimate">
+      {editing ? (
+        <>
+          <label htmlFor={inputId} className="sr-only">
+            {label}
+          </label>
+          <input
+            id={inputId}
+            inputMode="decimal"
+            autoFocus
+            autoComplete="off"
+            maxLength={7}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void submit(draft.trim() || null);
+              }
+              if (event.key === "Escape") setBaseline(null);
+            }}
+            className={`w-28 py-1 text-sm ${inputClass}`}
+          />
+          <p className="mt-1 text-xs text-muted">
+            {unit === "hours" ? "Hours" : "Story points"}, 0 to 9999, up to two decimals.
+          </p>
+          <ChangedElsewhere show={changedElsewhere} />
+          <div className="flex flex-wrap gap-2">
+            <SaveCancel
+              pending={pending}
+              onSave={() => void submit(draft.trim() || null)}
+              onCancel={() => setBaseline(null)}
+            />
+            {baseline?.value !== null && baseline?.value !== undefined && (
+              <button
+                type="button"
+                disabled={pending}
+                className={`mt-2 ${buttonClass("quiet")}`}
+                onClick={() => void submit(null)}
+              >
+                Clear estimate
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center gap-1">
+          <span className="pt-0.5">
+            {value === null ? <span className="text-muted">None</span> : formatEstimate(value, unit)}
+          </span>
+          {mayEdit && (
+            <EditButton
+              label="Edit estimate"
+              onClick={() => {
+                setDraft(value === null ? "" : String(value));
+                setMessage(null);
+                setBaseline({ value });
+              }}
+            />
+          )}
+        </div>
+      )}
+      <FieldMessage message={message} />
+    </Detail>
+  );
+}
+
+type SprintChoice = { id: string; name: string; state: string };
+
+/**
+ * The sprint an item is in (Phase 8 D2, D19): chosen among the active and planned sprints, or the
+ * backlog, by people who can edit it. Moves go through the same command as the backlog's.
+ */
+export function SprintField({
+  itemId,
+  value,
+  choices,
+  mayChoose,
+  inherited,
+}: {
+  itemId: string;
+  value: SprintChoice | null;
+  choices: SprintChoice[];
+  mayChoose: boolean;
+  /** A subtask shows its parent's sprint and can't choose (5.1). */
+  inherited: boolean;
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState<Message>(null);
+  const [pending, setPending] = useState(false);
+  const selectId = useId();
+  const current = value && value.state !== "completed" ? value.id : "";
+
+  const choose = async (sprintId: string) => {
+    setPending(true);
+    try {
+      const result = await planItemsAction({
+        itemIds: [itemId],
+        sprintId: sprintId || null,
+        position: null,
+        requestKey: crypto.randomUUID(),
+      });
+      const problem = !result.ok ? result.message : result.value.outcome === "refused" ? result.value.message : null;
+      setMessage(problem ? { kind: "error", text: problem } : null);
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const shown = value ? (
+    <>
+      {value.name}
+      {value.state === "active" && <span className="text-muted"> (running)</span>}
+      {value.state === "completed" && <span className="text-muted"> (completed)</span>}
+    </>
+  ) : (
+    <span className="text-muted">Backlog</span>
+  );
+  return (
+    <Detail label="Sprint">
+      {mayChoose && !inherited ? (
+        <>
+          <label htmlFor={selectId} className="sr-only">
+            Sprint
+          </label>
+          <select
+            id={selectId}
+            disabled={pending}
+            value={current}
+            onChange={(event) => void choose(event.target.value)}
+            className={`py-1 text-sm ${inputClass}`}
+          >
+            <option value="">Backlog</option>
+            {choices.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.name}
+                {choice.state === "active" ? " (running)" : ""}
+              </option>
+            ))}
+          </select>
+          {value?.state === "completed" && (
+            <p className="mt-1 text-xs text-muted">Done in {value.name}, which has completed.</p>
+          )}
+        </>
+      ) : (
+        <span className="inline-block pt-1.5">
+          {shown}
+          {inherited && <span className="block text-xs text-muted">From its parent</span>}
+        </span>
+      )}
+      <FieldMessage message={message} />
+    </Detail>
+  );
+}

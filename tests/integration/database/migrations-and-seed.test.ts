@@ -62,6 +62,7 @@ it("applies migrations to an empty database, and nothing the second time", async
     "resolutions",
     "sbu_memberships",
     "sbus",
+    "sprints",
     "two_step_credentials",
     "two_step_recovery_codes",
     "user_sessions",

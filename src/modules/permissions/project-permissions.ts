@@ -118,3 +118,7 @@ export type ProjectColor = (typeof PROJECT_COLORS)[number];
 
 export const PROJECT_TEMPLATES = ["scrum", "kanban", "basic"] as const;
 export type ProjectTemplate = (typeof PROJECT_TEMPLATES)[number];
+
+/** What a project's estimates count (5.5, Phase 8 D15). Changing it converts nothing. */
+export const ESTIMATE_UNITS = ["points", "hours"] as const;
+export type EstimateUnit = (typeof ESTIMATE_UNITS)[number];

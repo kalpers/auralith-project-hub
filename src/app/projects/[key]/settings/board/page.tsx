@@ -49,6 +49,7 @@ export default async function BoardSettingsPage({ params }: { params: Promise<{ 
         columns={settings.columns}
         statuses={settings.statuses}
         hideDoneAfterDays={settings.board.hideDoneAfterDays}
+        backlogEnabled={settings.board.backlogEnabled}
       />
     </Page>
   );

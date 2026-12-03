@@ -10,6 +10,7 @@ export * from "./organizations";
 export * from "./outbox-events";
 export * from "./projects";
 export * from "./sbus";
+export * from "./sprints";
 export * from "./two-step";
 export * from "./user-sessions";
 export * from "./users";

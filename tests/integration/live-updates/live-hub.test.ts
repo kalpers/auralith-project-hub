@@ -14,6 +14,7 @@ import { announceItemChange } from "@/modules/live-updates/live-events";
 import { LiveHub, openLiveTopic, type LiveStream } from "@/modules/live-updates/live-hub";
 import type { LiveMessage } from "@/modules/live-updates/live-rules";
 import { removeSbuMember } from "@/modules/sbus/sbus";
+import { createSprint } from "@/modules/sprints/sprints";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
 import { updateItemField } from "@/modules/work-items/work-items";
 import { getBoard, getBoardSettings, saveBoardSettings } from "@/modules/boards/boards";
@@ -24,6 +25,7 @@ import { transitionItem } from "@/workflows/transition-item";
 import { actorFor, createUser } from "../../helpers/accounts";
 import { createTestItem } from "../../helpers/items";
 import { createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
+import { planInto, startTestSprint } from "../../helpers/sprints";
 
 const db = () => getDatabase();
 let hub: LiveHub;
@@ -349,6 +351,43 @@ describe("boards (Phase 7 D20)", () => {
     await settle();
     expect(bobBoard.messages).toEqual([{ type: "project.refresh" }]);
     expect(elsewhere.messages).toEqual([]);
+  });
+});
+
+describe("sprints (Phase 8 D18)", () => {
+  it("tells open screens to refresh when sprints change, and readers of a planned item that it changed", async () => {
+    await settle();
+    const bobBacklog = listen(bob.actor, { kind: "project", projectId });
+    const { sprintId } = await createSprint(db(), admin.actor, { projectId, name: null });
+    await eventually(() => bobBacklog.messages.length > 0, "the refresh");
+    await settle();
+    expect(bobBacklog.messages).toEqual([{ type: "project.refresh" }]);
+
+    const item = await createTestItem(alice.actor, projectId);
+    const hidden = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await settle();
+    bobBacklog.messages.length = 0;
+    const aliceBacklog = listen(alice.actor, { kind: "project", projectId });
+    await planInto(alice.actor, sprintId, [item.itemId, hidden.itemId]);
+    await eventually(() => aliceBacklog.messages.length >= 2, "both changes");
+    await settle();
+    expect(aliceBacklog.messages).toEqual(
+      expect.arrayContaining([
+        { type: "item.changed", itemId: item.itemId },
+        { type: "item.changed", itemId: hidden.itemId },
+      ]),
+    );
+    // Bob hears of the item he can see, and only a refresh for the one he can't.
+    expect(bobBacklog.messages).toContainEqual({ type: "item.changed", itemId: item.itemId });
+    expect(JSON.stringify(bobBacklog.messages)).not.toContain(hidden.itemId);
+
+    bobBacklog.messages.length = 0;
+    await startTestSprint(admin.actor, sprintId);
+    await eventually(() => bobBacklog.messages.length > 0, "the refresh");
+    await settle();
+    expect(bobBacklog.messages).toEqual([{ type: "project.refresh" }]);
   });
 });
 

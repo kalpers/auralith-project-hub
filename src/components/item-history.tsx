@@ -28,11 +28,14 @@ const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "sta
   dueDate: "due date",
   status: "status",
   resolution: "resolution",
+  estimate: "estimate",
+  sprint: "sprint",
 };
 
 function shown(field: HistoryField, value: Value): ReactNode {
   if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
-    return <span className="text-muted">none</span>;
+    // No sprint is the backlog (Phase 8 D2).
+    return <span className="text-muted">{field === "sprint" ? "the backlog" : "none"}</span>;
   }
   if (field === "dueDate" && typeof value === "string") return formatDay(value);
   if (Array.isArray(value)) return value.join(", ");
@@ -49,6 +52,12 @@ function describe(entry: HistoryEntry): ReactNode {
       return entry.to ? "restricted the item" : "removed the restriction";
     case "description":
       return "changed the description";
+    case "sprint":
+      return (
+        <>
+          moved the item from {shown(entry.field, entry.from)} to {shown(entry.field, entry.to)}
+        </>
+      );
     case "status-moved":
       // Made by the status move after a published workflow change (Phase 6 C1).
       return (

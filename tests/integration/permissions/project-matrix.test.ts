@@ -337,8 +337,9 @@ beforeAll(async () => {
 });
 afterAll(() => setRequireTwoStep(false));
 
-// Helpers for other commands inside a transaction, never called with a request's actor.
-const notProtected = ["removeSbuAdminRoles"];
+// Helpers for other commands inside a transaction, never called with a request's actor, and
+// `projectHasBacklog`, which answers false instead of refusing and is checked on its own below.
+const notProtected = ["removeSbuAdminRoles", "projectHasBacklog"];
 
 it("covers every exported operation", () => {
   const exported = [sbusModule, groupsModule, projectsModule, peopleModule].flatMap((module) =>
@@ -349,6 +350,15 @@ it("covers every exported operation", () => {
   expect([...Object.keys(operations)].sort()).toEqual(
     exported.filter((name) => !notProtected.includes(name)).sort(),
   );
+});
+
+describe("the sidebar's backlog link (Phase 8 D19)", () => {
+  it.each(who)("is shown to %s only when they can browse the Scrum project", async (person) => {
+    expect(await projectsModule.projectHasBacklog(db(), actors[person], projectKey)).toBe(
+      BROWSERS.includes(person) && expected(person, browse) === "allowed",
+    );
+    expect(await projectsModule.projectHasBacklog(db(), actors[person], "NOSUCHKEY")).toBe(false);
+  });
 });
 
 describe.each(who)("%s", (person) => {

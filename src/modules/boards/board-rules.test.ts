@@ -146,3 +146,17 @@ describe("what a board shows (D17, D18)", () => {
     expect(parseBoardView({ cards: "-1" }).cards).toBe(CARDS_PER_COLUMN);
   });
 });
+
+describe("the Kanban backlog setting (Phase 8 D17)", () => {
+  it("needs a Kanban board with at least two columns", () => {
+    const two = { columns: [column("a", "Queue", [S[0]]), column("b", "Doing", [S[1]])], hideDoneAfterDays: null };
+    expect(codes({ ...two, backlogEnabled: true })).toEqual([]);
+    expect(codes({ ...two, backlogEnabled: true }, "scrum")).toEqual(["backlog"]);
+    expect(codes({ columns: [column("a", "Queue", [S[0]])], hideDoneAfterDays: null, backlogEnabled: true })).toEqual([
+      "backlog",
+    ]);
+    expect(codes({ columns: [column("a", "Queue", [S[0]])], hideDoneAfterDays: null, backlogEnabled: false })).toEqual(
+      [],
+    );
+  });
+});

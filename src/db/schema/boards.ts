@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -38,6 +39,8 @@ export const boards = pgTable(
     kind: text("kind").$type<BoardKind>().notNull(),
     /** Kanban only (4.7, D17). Null shows every Done item. */
     hideDoneAfterDays: integer("hide_done_after_days"),
+    /** Kanban only (5.6, Phase 8 D17): the first column moves off the board onto a backlog. */
+    backlogEnabled: boolean("backlog_enabled").notNull().default(false),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -48,6 +51,7 @@ export const boards = pgTable(
       "boards_hide_done_check",
       sql`${table.hideDoneAfterDays} is null or (${table.kind} = 'kanban' and ${table.hideDoneAfterDays} between 1 and ${sql.raw(String(MAX_HIDE_DONE_DAYS))})`,
     ),
+    check("boards_backlog_check", sql`not ${table.backlogEnabled} or ${table.kind} = 'kanban'`),
   ],
 );
 

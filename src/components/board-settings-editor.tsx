@@ -39,6 +39,7 @@ export function BoardSettingsEditor({
   columns: initialColumns,
   statuses,
   hideDoneAfterDays: initialDays,
+  backlogEnabled: initialBacklog,
 }: {
   projectId: string;
   kind: BoardKind;
@@ -46,6 +47,7 @@ export function BoardSettingsEditor({
   columns: { id: string; name: string; limit: number | null; statusIds: string[] }[];
   statuses: Status[];
   hideDoneAfterDays: number | null;
+  backlogEnabled: boolean;
 }) {
   const router = useRouter();
   const fromServer = () => ({
@@ -57,6 +59,7 @@ export function BoardSettingsEditor({
   const [columns, setColumns] = useState<Column[]>(() => fromServer().columns);
   const [placed, setPlaced] = useState<Record<string, string>>(() => fromServer().placed);
   const [days, setDays] = useState<number | null>(initialDays);
+  const [backlog, setBacklog] = useState(initialBacklog);
   const [added, setAdded] = useState(0);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<Message>(null);
@@ -72,6 +75,7 @@ export function BoardSettingsEditor({
       setColumns(fresh.columns);
       setPlaced(fresh.placed);
       setDays(initialDays);
+      setBacklog(initialBacklog);
       setBaseVersion(version);
     } else {
       setMessage({
@@ -91,6 +95,7 @@ export function BoardSettingsEditor({
       statusIds: statuses.filter((s) => placed[s.id] === column.id).map((s) => s.id),
     })),
     hideDoneAfterDays: kanban ? days : null,
+    backlogEnabled: kanban && backlog,
   };
   const problems = validateBoard(settings, kind, statuses.map((s) => s.id));
 
@@ -268,6 +273,26 @@ export function BoardSettingsEditor({
             ))}
             <option value="all">Never hide them</option>
           </select>
+        </section>
+      )}
+
+      {kanban && (
+        <section aria-labelledby="board-backlog">
+          <h3 id="board-backlog" className="mb-1 font-semibold">
+            Backlog
+          </h3>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={backlog}
+              onChange={(event) => setBacklog(event.target.checked)}
+            />
+            <span>
+              Use a backlog. The first column{columns[0]?.name.trim() ? `, ${columns[0].name.trim()},` : ""} leaves
+              the board, and its items are ranked on a Backlog screen instead.
+            </span>
+          </label>
         </section>
       )}
 

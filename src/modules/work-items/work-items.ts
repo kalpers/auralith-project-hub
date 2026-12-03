@@ -9,6 +9,7 @@ import {
   projectItemTypes,
   projects,
   resolutions,
+  sprints,
   users,
   workflowStatuses,
   workItemHistory,
@@ -34,6 +35,7 @@ import {
   type ProjectPermission,
 } from "@/modules/permissions/project-permissions";
 import { lockRanks, rankForNewItem } from "@/modules/boards/item-ranks";
+import { lockSprintForPlanning, plannableSprints } from "@/modules/sprints/sprints";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import {
   missingFields,
@@ -56,6 +58,7 @@ import {
   mayChangeType,
   mayHaveParent,
   normalizeDueDate,
+  normalizeEstimate,
   normalizeLabels,
   normalizeSummary,
   PAGE_SIZE,
@@ -157,7 +160,13 @@ export async function listProjectItems(
 
 async function enabledTypes(tx: Transaction, projectId: string, level?: ItemLevel) {
   return tx
-    .select({ id: itemTypes.id, name: itemTypes.name, icon: itemTypes.icon, level: itemTypes.level })
+    .select({
+      id: itemTypes.id,
+      name: itemTypes.name,
+      icon: itemTypes.icon,
+      level: itemTypes.level,
+      builtIn: itemTypes.builtIn,
+    })
     .from(projectItemTypes)
     .innerJoin(itemTypes, eq(itemTypes.id, projectItemTypes.itemTypeId))
     .where(
@@ -203,7 +212,7 @@ export async function getCreateItemOptions(
       };
     }
     return {
-      project: { id: project.id, key: project.key },
+      project: { id: project.id, key: project.key, estimateUnit: project.estimateUnit },
       parent,
       types: await enabledTypes(tx, project.id, parent ? "subtask" : "standard"),
       priorities: await priorityList(tx, project.organizationId),
@@ -225,6 +234,10 @@ export type CreateItemInput = {
   dueDate: string | null;
   parentId: string | null;
   restriction: RestrictionMembers | null;
+  /** In the project's unit (Phase 8 D14). */
+  estimate?: number | string | null;
+  /** A planned or active sprint to start in, from the backlog (Phase 8 D13). Needs "edit items". */
+  sprintId?: string | null;
   requestKey: string;
 };
 
@@ -273,6 +286,9 @@ export async function createItem(
   return withTransaction(database, async (tx) => {
     const user = await requireUser(tx, actor);
     const { requestKey, ...request } = input;
+    const sprintId = input.sprintId ?? null;
+    // Subtasks follow their parent's sprint (Phase 8 D2).
+    if (sprintId && input.parentId) throw new AppError("validation_failed");
     // Before any row lock, as every user of the project's ranks takes it (Phase 7 D16).
     await lockRanks(tx, input.projectId, "shared");
 
@@ -294,6 +310,7 @@ export async function createItem(
         const may = authorized.permissions;
         if (input.assigneeUserId && !may.has("items.assign")) throw new AppError("forbidden");
         if (input.restriction && !may.has("items.edit")) throw new AppError("forbidden");
+        if (sprintId && !may.has("items.edit")) throw new AppError("forbidden");
         if (input.parentId) {
           parent = await requireItemPermission(tx, actor, { id: input.parentId }, "items.create", {
             lock: true,
@@ -306,10 +323,16 @@ export async function createItem(
         const labels = normalizeLabels(input.labels);
         const dueDate = input.dueDate === null ? null : normalizeDueDate(input.dueDate);
         const description = parseDescription(input.description);
-        if (!summary || !labels || (input.dueDate !== null && !dueDate)) {
+        const estimate = normalizeEstimate(input.estimate ?? null);
+        if (!summary || !labels || (input.dueDate !== null && !dueDate) || estimate === undefined) {
           throw new AppError("validation_failed");
         }
         const { project } = authorized!;
+        // The sprint before the project row, in the order completing a sprint takes them (D6).
+        if (sprintId) {
+          if (project.template !== "scrum") throw new AppError("validation_failed");
+          await lockSprintForPlanning(tx, project.id, sprintId, 1);
+        }
         const [type] = await enabledTypes(tx, project.id).then((types) =>
           types.filter((candidate) => candidate.id === input.itemTypeId),
         );
@@ -317,6 +340,9 @@ export async function createItem(
           ? { level: parent.level, projectId: parent.project.id }
           : null;
         if (!type || !mayHaveParent(type.level, parentInfo, project.id)) {
+          throw new AppError("validation_failed");
+        }
+        if (sprintId && (type.level !== "standard" || type.builtIn === "epic")) {
           throw new AppError("validation_failed");
         }
         if (input.restriction && parent) throw new AppError("validation_failed");
@@ -350,6 +376,8 @@ export async function createItem(
           reporterUserId: user.id,
           parentId: parent?.item.id ?? null,
           dueDate,
+          estimate,
+          sprintId,
           // New items start in the workflow's initial status (Phase 6 D5).
           statusId: await initialStatusId(tx, project.id),
         };
@@ -375,9 +403,12 @@ export async function createItem(
             .set({ assigneeUserId: input.assigneeUserId })
             .where(eq(workItems.id, item.id));
         }
+        // A sprint and estimate from the start are recorded too, so reports can rebuild scope (C4).
         await writeHistory(tx, item, user.id, [
           { field: "created", from: null, to: null },
           ...(input.restriction ? [{ field: "restriction" as const, from: false, to: true }] : []),
+          ...(sprintId ? [{ field: "sprint" as const, from: null, to: sprintId }] : []),
+          ...(estimate !== null ? [{ field: "estimate" as const, from: null, to: estimate }] : []),
         ]);
         await announceItemChange(tx, {
           projectId: project.id,
@@ -426,6 +457,7 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
         reporterName: reporter.name,
         assigneeName: assignee.name,
         resolutionName: resolutions.name,
+        builtIn: itemTypes.builtIn,
       })
       .from(workItems)
       .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
@@ -476,6 +508,14 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       .where(eq(workItemRestrictions.itemId, ownerId));
     const mayEdit = permissions.has("items.edit");
     const workflow = await statusAndMoves(tx, item, labels, permissions);
+    // A subtask shows its parent's sprint (5.1, Phase 8 D2). Its name is visible to every browser.
+    const sprintOwnerId = level === "subtask" ? item.parentId! : item.id;
+    const [sprint] = await tx
+      .select({ id: sprints.id, name: sprints.name, state: sprints.state })
+      .from(workItems)
+      .innerJoin(sprints, eq(sprints.id, workItems.sprintId))
+      .where(eq(workItems.id, sprintOwnerId));
+    const plansSprint = project.template === "scrum" && level === "standard" && row.builtIn !== "epic";
     // C6: the person who set the restriction answers requests for it, if they can still edit.
     const answersRequests = mayEdit && restriction?.setByUserId === user.id && level === "standard";
     return {
@@ -501,6 +541,15 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       reporter: { id: item.reporterUserId, name: row.reporterName },
       labels,
       dueDate: item.dueDate,
+      estimate: item.estimate,
+      estimateUnit: project.estimateUnit,
+      sprint: sprint ?? null,
+      /** Whether the item has a sprint of its own to choose (Phase 8 D19). */
+      plansSprint,
+      sprints:
+        plansSprint && mayEdit
+          ? (await plannableSprints(tx, project.id)).map(({ id, name, state }) => ({ id, name, state }))
+          : [],
       status: workflow.status,
       resolution: item.resolutionId ? { id: item.resolutionId, name: row.resolutionName ?? "" } : null,
       moves: workflow.moves,
@@ -666,8 +715,22 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
           ).map((resolution) => [resolution.id, resolution.name]),
         )
       : {};
+    const sprintIds = idsOf("sprint");
+    // Deleted sprints keep their names for this (Phase 8 D7).
+    const sprintNames = sprintIds.length
+      ? Object.fromEntries(
+          (
+            await tx
+              .select({ id: sprints.id, name: sprints.name })
+              .from(sprints)
+              .where(inArray(sprints.id, sprintIds))
+          ).map((sprint) => [sprint.id, sprint.name]),
+        )
+      : {};
     const show = (field: string, value: unknown): HistoryValue => {
       if (value === null || value === undefined) return null;
+      if (field === "sprint") return sprintNames[value as string] ?? "";
+      if (field === "estimate") return String(value);
       if (field === "status" || field === "status-moved") return statusNames[value as string] ?? "";
       if (field === "resolution") return resolutionNames[value as string] ?? "";
       if (field === "assignee") return people[value as string] ?? "";
@@ -691,6 +754,7 @@ const FIELD_PERMISSION: Record<EditableField, ProjectPermission> = {
   assignee: "items.assign",
   labels: "items.edit",
   dueDate: "items.edit",
+  estimate: "items.edit",
 };
 
 async function currentValue(tx: Transaction, item: ItemRow, field: EditableField): Promise<unknown> {
@@ -707,6 +771,8 @@ async function currentValue(tx: Transaction, item: ItemRow, field: EditableField
       return item.assigneeUserId;
     case "dueDate":
       return item.dueDate;
+    case "estimate":
+      return item.estimate;
     case "labels":
       return (
         await tx
@@ -745,6 +811,7 @@ export async function updateItemField(
 
     const invalid = () => new AppError("validation_failed");
     const value = input.value;
+    const extra: HistoryEntry[] = [];
     const changes: Partial<typeof workItems.$inferInsert> = {};
     let next: unknown;
     switch (input.field) {
@@ -765,6 +832,18 @@ export async function updateItemField(
         if (!type || !mayChangeType(level, type.level)) throw invalid();
         next = type.id;
         changes.itemTypeId = type.id;
+        // Epics aren't planned into sprints (Phase 8 D2): becoming one leaves a running or planned
+        // sprint. A completed sprint stays as the record.
+        if (type.builtIn === "epic" && item.sprintId) {
+          const [sprint] = await tx
+            .select({ state: sprints.state })
+            .from(sprints)
+            .where(eq(sprints.id, item.sprintId));
+          if (sprint && sprint.state !== "completed") {
+            changes.sprintId = null;
+            extra.push({ field: "sprint", from: item.sprintId, to: null });
+          }
+        }
         break;
       }
       case "priority": {
@@ -795,6 +874,12 @@ export async function updateItemField(
         if (!next) throw invalid();
         break;
       }
+      case "estimate": {
+        next = normalizeEstimate(value);
+        if (next === undefined) throw invalid();
+        changes.estimate = next as number | null;
+        break;
+      }
     }
     if (sameFieldValue(input.field, next, current) && input.field !== "labels") {
       return { outcome: "saved" };
@@ -809,7 +894,7 @@ export async function updateItemField(
       .set({ ...changes, version: sql`${workItems.version} + 1`, updatedAt: sql`now()` })
       .where(eq(workItems.id, item.id));
     const entry: HistoryEntry = { field: input.field, from: current, to: next };
-    await writeHistory(tx, item, user.id, [entry]);
+    await writeHistory(tx, item, user.id, [entry, ...extra]);
     await announceItemChange(tx, {
       projectId: project.id,
       itemId: item.id,

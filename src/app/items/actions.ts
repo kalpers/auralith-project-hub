@@ -86,6 +86,7 @@ export async function createItemAction(_previous: ActionState, form: FormData) {
       assigneeUserId: optionalId(form, "assigneeUserId"),
       labels: splitLabels(text(form, "labels")),
       dueDate: text(form, "dueDate") || null,
+      estimate: text(form, "estimate") || null,
       parentId: optionalId(form, "parentId"),
       restriction: restrict
         ? {

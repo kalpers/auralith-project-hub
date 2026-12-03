@@ -6,6 +6,7 @@ import {
   PROJECT_ROLES,
   PROJECT_TEMPLATES,
 } from "@/modules/permissions/project-permissions";
+import { COMPLETION_DESTINATIONS } from "@/modules/sprints/sprint-rules";
 import { ITEM_LEVELS } from "@/modules/work-items/item-rules";
 
 const none = z.strictObject({});
@@ -111,7 +112,16 @@ export const auditEventDefinitions = {
     columnsRemoved: count,
     columnsKept: count,
     statusesOffBoard: count,
+    backlogEnabled: z.boolean().optional(),
   }),
+  // Sprints (Phase 8 D20): the sprint is the target; counts and IDs only, never names or goals.
+  "sprints.started": none,
+  "sprints.completed": z.strictObject({
+    itemsMoved: count,
+    destination: z.enum(COMPLETION_DESTINATIONS),
+    nextSprintId: z.uuid().nullable(),
+  }),
+  "sprints.deleted": z.strictObject({ itemsMoved: count }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

@@ -10,6 +10,7 @@ import { AppError } from "@/infrastructure/errors/app-error";
 import { runAction, text } from "@/http/run-action";
 import {
   ADJUSTABLE_ROLES,
+  ESTIMATE_UNITS,
   normalizeKey,
   PROJECT_COLORS,
   PROJECT_ROLES,
@@ -65,6 +66,7 @@ export async function createProjectAction(_previous: ActionState, form: FormData
         leadUserId: id(form, "leadUserId"),
         color: z.enum(PROJECT_COLORS).parse(text(form, "color")),
         template: z.enum(PROJECT_TEMPLATES).parse(text(form, "template")),
+        estimateUnit: z.enum(ESTIMATE_UNITS).parse(text(form, "estimateUnit") || "points"),
       });
       if (result.outcome === "key-taken") {
         keyTaken = true;
@@ -94,6 +96,7 @@ export async function updateProjectAction(_previous: ActionState, form: FormData
         description: description.parse(text(form, "description")),
         leadUserId: id(form, "leadUserId"),
         color: z.enum(PROJECT_COLORS).parse(text(form, "color")),
+        estimateUnit: text(form, "estimateUnit") ? z.enum(ESTIMATE_UNITS).parse(text(form, "estimateUnit")) : undefined,
         expectedVersion: version(form),
       });
       refresh();

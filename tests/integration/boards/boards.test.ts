@@ -32,6 +32,7 @@ import { TransitionRefusedError, type TransitionRefusal } from "@/workflows/tran
 import { actorFor, createUser } from "../../helpers/accounts";
 import { createTestItem, paragraphDoc } from "../../helpers/items";
 import { builtInTypeId, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
+import { runningSprint } from "../../helpers/sprints";
 
 const db = () => getDatabase();
 
@@ -386,6 +387,8 @@ describe("what a board shows (D17, D18)", () => {
       const done = (await board(member.actor, row.key)).columns.at(-1)!;
       const recent = await createTestItem(member.actor, row.id);
       const old = await createTestItem(member.actor, row.id);
+      // A Scrum board shows the running sprint (Phase 8 D16).
+      if (template === "scrum") await runningSprint(admin.actor, row.id, [recent.itemId, old.itemId]);
       await drop(member.actor, recent.itemId, done.statuses[0].id);
       await drop(member.actor, old.itemId, done.statuses[0].id);
       await db()
@@ -447,7 +450,13 @@ describe("board settings (D5 to D7)", () => {
       .select()
       .from(auditEvents)
       .where(and(eq(auditEvents.event, "boards.updated"), eq(auditEvents.targetId, row.id)));
-    expect(audit.details).toEqual({ columnsAdded: 1, columnsRemoved: 3, columnsKept: 2, statusesOffBoard: 1 });
+    expect(audit.details).toEqual({
+      columnsAdded: 1,
+      columnsRemoved: 3,
+      columnsKept: 2,
+      statusesOffBoard: 1,
+      backlogEnabled: false,
+    });
     expect(JSON.stringify(audit)).not.toMatch(/Working|Ready/);
   });
 

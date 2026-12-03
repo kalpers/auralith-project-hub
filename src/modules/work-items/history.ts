@@ -32,3 +32,31 @@ export async function writeHistory(
     })),
   );
 }
+
+/**
+ * One change to many items at once, such as a sprint completing (Phase 8 D6): a row per item, each
+ * its own change, in one statement. Rows are never changed.
+ */
+export async function writeHistoryForItems(
+  tx: Transaction,
+  items: readonly { id: string; organizationId: string; projectId: string }[],
+  actorUserId: string,
+  entry: (item: { id: string }) => HistoryEntry,
+): Promise<void> {
+  if (items.length === 0) return;
+  await tx.insert(workItemHistory).values(
+    items.map((item) => {
+      const { field, from, to } = entry(item);
+      return {
+        organizationId: item.organizationId,
+        projectId: item.projectId,
+        itemId: item.id,
+        changeId: randomUUID(),
+        actorUserId,
+        field,
+        fromValue: from ?? null,
+        toValue: to ?? null,
+      };
+    }),
+  );
+}

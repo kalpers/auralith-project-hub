@@ -23,6 +23,7 @@ export function CreateItemForm({
   priorities,
   mayAssign,
   mayRestrict,
+  estimateUnit,
 }: {
   projectId: string;
   parentId: string | null;
@@ -32,6 +33,7 @@ export function CreateItemForm({
   priorities: Option[];
   mayAssign: boolean;
   mayRestrict: boolean;
+  estimateUnit: "points" | "hours";
 }) {
   const [description, setDescription] = useState<JSONContent | null>(null);
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
@@ -107,6 +109,13 @@ export function CreateItemForm({
         hint="Separate labels with spaces or commas."
       />
       <Field label="Due date (optional)" name="dueDate" type="date" required={false} />
+      <Field
+        label={`Estimate in ${estimateUnit === "hours" ? "hours" : "story points"} (optional)`}
+        name="estimate"
+        inputMode="decimal"
+        maxLength={7}
+        required={false}
+      />
       {mayRestrict && (
         <fieldset className="w-full rounded-md border border-line px-4 py-3">
           <legend className="px-1 text-sm font-semibold">Who can see it</legend>

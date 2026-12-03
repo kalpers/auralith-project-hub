@@ -55,6 +55,8 @@ export function normalizeColumnName(input: string): string | null {
 export type BoardSettings = {
   columns: { id: string; name: string; limit: number | null; statusIds: string[] }[];
   hideDoneAfterDays: number | null;
+  /** Kanban only (5.6, Phase 8 D17). Left out, it stays as it was. */
+  backlogEnabled?: boolean;
 };
 
 export const boardSettingsSchema: z.ZodType<BoardSettings> = z.strictObject({
@@ -69,6 +71,7 @@ export const boardSettingsSchema: z.ZodType<BoardSettings> = z.strictObject({
     )
     .max(100),
   hideDoneAfterDays: z.number().int().nullable(),
+  backlogEnabled: z.boolean().optional(),
 });
 
 export type BoardProblem =
@@ -79,7 +82,8 @@ export type BoardProblem =
   | { code: "unknown-status"; column: number }
   | { code: "status-twice"; column: number }
   | { code: "duplicate-id"; column: number }
-  | { code: "days" };
+  | { code: "days" }
+  | { code: "backlog" };
 
 /** Checks settings against D7 and the workflow's live statuses. Empty means valid. */
 export function validateBoard(
@@ -118,6 +122,10 @@ export function validateBoard(
   if (days !== null && (kind !== "kanban" || days < 1 || days > MAX_HIDE_DONE_DAYS)) {
     problems.push({ code: "days" });
   }
+  // The backlog takes the first column, so the board needs another (D17).
+  if (settings.backlogEnabled && (kind !== "kanban" || columns.length < 2)) {
+    problems.push({ code: "backlog" });
+  }
   return problems;
 }
 
@@ -144,6 +152,8 @@ export function describeBoardProblem(problem: BoardProblem, settings: BoardSetti
       return `${named} appears twice. Reload the page.`;
     case "days":
       return `Hide Done items after 1 to ${MAX_HIDE_DONE_DAYS} days, or show them all.`;
+    case "backlog":
+      return "A backlog takes the first column off the board, so the board needs at least two columns.";
   }
 }
 

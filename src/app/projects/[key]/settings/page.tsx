@@ -10,13 +10,14 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Checkbox, Field, Notice, Section, Select, TextArea } from "@/components/fields";
 import { PeopleSearch } from "@/components/people-search";
 import { ColorChoice, LeadChoice } from "@/components/project-fields";
-import { PERMISSION_LABELS, ROLE_LABELS } from "@/components/project-labels";
+import { ESTIMATE_UNIT_LABELS, PERMISSION_LABELS, ROLE_LABELS } from "@/components/project-labels";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { Page } from "@/components/signed-in-page";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadProjectSettingsPage, pageKey, pageText } from "@/http/page-data";
 import {
   ADJUSTABLE_ROLES,
+  ESTIMATE_UNITS,
   PROJECT_ROLES,
   ROLE_OPTIONS,
   type ProjectPrincipal,
@@ -131,6 +132,16 @@ export default async function ProjectSettingsPage({
             selected={project.leadUserId}
           />
           <ColorChoice selected={project.color} />
+          <Select label="Estimates" name="estimateUnit" defaultValue={project.estimateUnit}>
+            {ESTIMATE_UNITS.map((unit) => (
+              <option key={unit} value={unit}>
+                {ESTIMATE_UNIT_LABELS[unit]}
+              </option>
+            ))}
+          </Select>
+          <p className="-mt-2 text-sm text-muted">
+            Changing this doesn&apos;t convert estimates already given; their numbers stay as they are.
+          </p>
           <TextArea
             label="Description"
             name="description"

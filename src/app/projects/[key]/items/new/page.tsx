@@ -61,6 +61,7 @@ export default async function CreateItemPage({
           priorities={options.priorities}
           mayAssign={options.mayAssign}
           mayRestrict={options.mayRestrict}
+          estimateUnit={options.project.estimateUnit}
         />
       )}
       {parent && (

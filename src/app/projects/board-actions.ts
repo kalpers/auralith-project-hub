@@ -6,7 +6,8 @@ import { z } from "zod";
 import { getDatabase } from "@/db";
 import { runCall } from "@/http/run-action";
 import { refusalMessage } from "@/http/transition-messages";
-import { saveBoardSettings } from "@/modules/boards/boards";
+import { parseBoardView } from "@/modules/boards/board-rules";
+import { getBoardCard, saveBoardSettings } from "@/modules/boards/boards";
 import { BoardChangedError } from "@/modules/boards/item-ranks";
 import { moveCard } from "@/workflows/move-card";
 import { TransitionRefusedError } from "@/workflows/transition-item";
@@ -82,4 +83,24 @@ export async function saveBoardSettingsAction(input: { projectId: string; versio
       validation_failed: "Check the columns: each needs its own name, and limits are 1 to 999.",
     },
   );
+}
+
+/** One card read again after a live update (Phase 8 D23). Null when it isn't on this reader's board. */
+export async function getBoardCardAction(input: {
+  projectKey: string;
+  itemId: string;
+  view: { filter?: string; cards?: string };
+}) {
+  return runCall((actor) => {
+    const view = parseBoardView({
+      filter: z.string().max(100).optional().parse(input.view.filter),
+      cards: z.string().max(5).optional().parse(input.view.cards),
+    });
+    return getBoardCard(getDatabase(), actor, {
+      projectKey: z.string().regex(/^[A-Z]{2,10}$/).parse(input.projectKey),
+      itemId: uuid.parse(input.itemId),
+      filters: view.filters,
+      cards: view.cards,
+    });
+  });
 }

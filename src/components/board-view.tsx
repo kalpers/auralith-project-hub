@@ -21,7 +21,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { moveCardAction } from "@/app/projects/board-actions";
+import { getBoardCardAction, moveCardAction } from "@/app/projects/board-actions";
 import {
   dropTargets,
   MAX_CARDS_PER_COLUMN,
@@ -34,7 +34,8 @@ import {
   type Swimlane,
 } from "@/modules/boards/board-rules";
 import type { BoardView as BoardData } from "@/modules/boards/boards";
-import type { ProjectPermission } from "@/modules/permissions/project-permissions";
+import type { EstimateUnit, ProjectPermission } from "@/modules/permissions/project-permissions";
+import { formatEstimate } from "@/modules/work-items/item-rules";
 import {
   missingFields,
   REQUIRABLE_FIELD_LABELS,
@@ -46,6 +47,7 @@ import { Avatar } from "./avatar";
 import { formatDay } from "./dates";
 import { buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
+import { LiveRefresh } from "./live-refresh";
 import { Menu, MenuDivider, MenuHeading } from "./menu";
 import { StatusLozenge } from "./status-lozenge";
 
@@ -112,6 +114,22 @@ function placed(cards: Card[], card: Card, columnId: string, position: Position)
   return [...rest.slice(0, at), moved, ...rest.slice(at)];
 }
 
+/** A card read again after a live update, put where its column's order says (Phase 8 D23). */
+function patched(cards: Card[], itemId: string, card: Card | null): Card[] {
+  const rest = cards.filter((c) => c.id !== itemId);
+  if (!card) return rest;
+  const column = rest.filter((c) => c.columnId === card.columnId);
+  const before = column[card.position - 1];
+  if (before) {
+    const at = rest.indexOf(before);
+    return [...rest.slice(0, at), card, ...rest.slice(at)];
+  }
+  const last = column.at(-1);
+  if (!last) return [...rest, card];
+  const at = rest.indexOf(last) + 1;
+  return [...rest.slice(0, at), card, ...rest.slice(at)];
+}
+
 /**
  * A project's board (area 4): columns of cards the reader can view, swimlanes and quick filters in
  * the address, Kanban limits marked in words, dragging between columns and within them, and a menu
@@ -123,11 +141,13 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
   const pathname = usePathname();
   const wide = useWide();
   const [cards, setCards] = useState(board.cards);
+  const [counts, setCounts] = useState(board.columns);
   const [shown, setShown] = useState(board.cards);
   // A new read of the board (a refresh or a live update) replaces what is shown.
   if (shown !== board.cards) {
     setShown(board.cards);
     setCards(board.cards);
+    setCounts(board.columns);
   }
   const [message, setMessage] = useState<string | null>(null);
   const [said, setSaid] = useState("");
@@ -142,7 +162,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
   const permissions = useMemo(() => new Set<ProjectPermission>(board.permissions), [board.permissions]);
   const mayRank = permissions.has("items.edit");
   const mayMove = permissions.has("items.transition");
-  const columnById = useMemo(() => new Map(board.columns.map((c) => [c.id, c])), [board.columns]);
+  const columnById = useMemo(() => new Map(counts.map((c) => [c.id, c])), [counts]);
   const statusById = useMemo(() => new Map(board.statuses.map((s) => [s.id, s])), [board.statuses]);
   const keyOf = (id: string | number) => cards.find((c) => c.id === id)?.key ?? "";
 
@@ -159,6 +179,21 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
     if (next.cards > board.cardsPerColumn || change.cards) params.set("cards", String(next.cards));
     const query = params.toString();
     return query ? `${pathname}?${query}` : pathname;
+  };
+
+  /** Another person's change to one item: read just that card again (D23). */
+  const onItem = async (itemId: string): Promise<boolean> => {
+    const result = await getBoardCardAction({
+      projectKey: board.project.key,
+      itemId,
+      view: { filter: view.filters.join(","), cards: String(view.cards) },
+    });
+    if (!result.ok) return false;
+    const { card, columns } = result.value;
+    const byId = new Map(columns.map((column) => [column.id, column]));
+    setCounts((current) => current.map((column) => ({ ...column, ...byId.get(column.id) })));
+    setCards((current) => patched(current, itemId, card));
+    return true;
   };
 
   const send = async (card: Card, column: Column, toStatusId: string | null, position: Position) => {
@@ -262,8 +297,8 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
   };
 
   const lanes = lanesOf(cards, view.lanes);
-  const columns = wide ? board.columns : board.columns.filter((c) => c.id === phoneColumn);
-  const more = board.columns.some(
+  const columns = wide ? counts : counts.filter((c) => c.id === phoneColumn);
+  const more = counts.some(
     (column) => column.matching > cards.filter((c) => c.columnId === column.id).length,
   );
   const selectId = useId();
@@ -303,11 +338,12 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
                     card={card}
                     draggable={wide && (mayMove || mayRank)}
                     overdue={card.dueDate !== null && card.dueDate < due}
+                    unit={board.project.estimateUnit}
                     menu={
                       <CardMenu
                         card={card}
                         board={board}
-                        columns={board.columns}
+                        columns={counts}
                         mayRank={mayRank}
                         index={index}
                         list={list}
@@ -326,6 +362,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
 
   return (
     <div>
+      <LiveRefresh topic={{ project: board.project.id }} onItem={onItem} />
       <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <div>
           <label htmlFor={selectId} className="mb-1 block text-sm font-medium">
@@ -379,7 +416,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
               onChange={(event) => setPhoneColumn(event.target.value)}
               className={`py-1 text-sm ${inputClass}`}
             >
-              {board.columns.map((column) => (
+              {counts.map((column) => (
                 <option key={column.id} value={column.id}>
                   {column.name} ({column.count})
                 </option>
@@ -511,11 +548,13 @@ function BoardCard({
   card,
   draggable,
   overdue,
+  unit,
   menu,
 }: {
   card: Card;
   draggable: boolean;
   overdue: boolean;
+  unit: EstimateUnit;
   menu: ReactNode;
 }) {
   const {
@@ -563,6 +602,11 @@ function BoardCard({
         </Link>
         {card.parentKey && <span className="text-muted">in {card.parentKey}</span>}
         <PriorityLabel rank={card.priorityRank} name={card.priorityName} />
+        {card.estimate !== null && (
+          <span className="rounded-full bg-sidebar px-1.5 font-medium" title="Estimate">
+            {formatEstimate(card.estimate, unit)}
+          </span>
+        )}
         {card.dueDate && (
           <span className={overdue ? "font-semibold text-danger" : "text-muted"}>
             {overdue ? "Overdue: " : "Due "}

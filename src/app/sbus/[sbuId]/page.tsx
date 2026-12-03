@@ -16,12 +16,12 @@ import { Badge, Empty, Field, List, Notice, Section, Select, TextArea } from "@/
 import { ProjectAvatar } from "@/components/project-avatar";
 import { ColorChoice, LeadChoice } from "@/components/project-fields";
 import { ProjectKeyFields } from "@/components/project-key-fields";
-import { TEMPLATE_LABELS } from "@/components/project-labels";
+import { ESTIMATE_UNIT_LABELS, TEMPLATE_LABELS } from "@/components/project-labels";
 import { Page } from "@/components/signed-in-page";
 import { isEmailEnabled } from "@/config/runtime";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadSbuPage, pageId } from "@/http/page-data";
-import { PROJECT_COLORS, PROJECT_TEMPLATES } from "@/modules/permissions/project-permissions";
+import { ESTIMATE_UNITS, PROJECT_COLORS, PROJECT_TEMPLATES } from "@/modules/permissions/project-permissions";
 
 export const metadata: Metadata = { title: "SBU" };
 
@@ -82,6 +82,13 @@ export default async function SbuPage({ params }: { params: Promise<{ sbuId: str
               {PROJECT_TEMPLATES.map((template) => (
                 <option key={template} value={template}>
                   {TEMPLATE_LABELS[template].name}: {TEMPLATE_LABELS[template].hint}
+                </option>
+              ))}
+            </Select>
+            <Select label="Estimates" name="estimateUnit" defaultValue="points">
+              {ESTIMATE_UNITS.map((unit) => (
+                <option key={unit} value={unit}>
+                  {ESTIMATE_UNIT_LABELS[unit]}
                 </option>
               ))}
             </Select>

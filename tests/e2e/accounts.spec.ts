@@ -24,6 +24,7 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/items/[key]": "signed in",
   "/projects": "signed in",
   "/projects/[key]": "signed in",
+  "/projects/[key]/backlog": "signed in",
   "/projects/[key]/board": "signed in",
   "/projects/[key]/items": "signed in",
   "/projects/[key]/items/new": "signed in",

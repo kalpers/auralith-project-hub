@@ -5,6 +5,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -20,6 +21,7 @@ import {
   HISTORY_FIELDS,
   ITEM_ICONS,
   ITEM_LEVELS,
+  MAX_ESTIMATE,
   MAX_NOTE,
   MAX_SUMMARY,
   MAX_TYPE_NAME,
@@ -32,6 +34,7 @@ import {
 import { groups } from "./groups";
 import { organizations } from "./organizations";
 import { projects } from "./projects";
+import { sprints } from "./sprints";
 import { users } from "./users";
 import { resolutions, workflowStatuses } from "./workflows";
 
@@ -139,6 +142,13 @@ export const workItems = pgTable(
      * Always read and compared with `collate "C"`.
      */
     rank: text("rank").notNull(),
+    /**
+     * The planned or active sprint a standard item other than an epic is in, or the completed one a
+     * Done item finished in (Phase 8 D2). Subtasks have none: they follow their parent (5.1).
+     */
+    sprintId: uuid("sprint_id").references(() => sprints.id),
+    /** In the project's unit, points or hours (5.5, Phase 8 D14). */
+    estimate: numeric("estimate", { precision: 6, scale: 2, mode: "number" }),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -151,6 +161,11 @@ export const workItems = pgTable(
     index("work_items_reporter_index").on(table.reporterUserId),
     index("work_items_project_status_index").on(table.projectId, table.statusId),
     uniqueIndex("work_items_rank_unique").on(table.projectId, sql`(${table.rank} collate "C")`),
+    index("work_items_sprint_index").on(table.sprintId),
+    check(
+      "work_items_estimate_check",
+      sql`${table.estimate} is null or ${table.estimate} between 0 and ${sql.raw(String(MAX_ESTIMATE))}`,
+    ),
     check("work_items_number_check", sql`${table.number} > 0`),
     check(
       "work_items_summary_check",

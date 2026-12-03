@@ -2,6 +2,7 @@ import { and, asc, eq, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import {
+  boards,
   groups,
   projectRoleGrants,
   projectRolePermissions,
@@ -27,6 +28,7 @@ import {
   PROJECT_PERMISSIONS,
   ROLE_DEFAULTS,
   type AdjustableRole,
+  type EstimateUnit,
   type ProjectColor,
   type ProjectPrincipal,
   type ProjectRole,
@@ -98,6 +100,7 @@ export async function getProject(database: Database, actor: Actor | null, key: s
         ...summary,
         description: projects.description,
         template: projects.template,
+        estimateUnit: projects.estimateUnit,
         leadUserId: projects.leadUserId,
         version: projects.version,
       })
@@ -153,6 +156,8 @@ export type CreateProjectInput = {
   leadUserId: string;
   color: ProjectColor;
   template: ProjectTemplate;
+  /** Points unless chosen (5.5, Phase 8 D15). */
+  estimateUnit?: EstimateUnit;
 };
 
 export type CreateProjectResult = { outcome: "created"; key: string } | { outcome: "key-taken" };
@@ -197,6 +202,7 @@ export async function createProject(
         leadUserId: lead.id,
         color: input.color,
         template: input.template,
+        estimateUnit: input.estimateUnit ?? "points",
       })
       .onConflictDoNothing({ target: [projects.organizationId, projects.key] })
       .returning();
@@ -234,6 +240,8 @@ export async function updateProject(
     description: string;
     leadUserId: string;
     color: ProjectColor;
+    /** Left as it is when not given. Changing it converts no estimates (Phase 8 D15). */
+    estimateUnit?: EstimateUnit;
     expectedVersion: number;
   },
 ): Promise<void> {
@@ -272,6 +280,7 @@ export async function updateProject(
         description: input.description,
         leadUserId: input.leadUserId,
         color: input.color,
+        estimateUnit: input.estimateUnit ?? project.estimateUnit,
       },
     );
     await writeAuditEvent(tx, { ...about(actor!, project), event: "projects.updated", details: {} });
@@ -534,5 +543,26 @@ export async function setRolePermissions(
         removed: order([...before].filter((permission) => !after.includes(permission))),
       },
     });
+  });
+}
+
+/**
+ * Whether a project has a backlog to link to (5.1, 5.6, Phase 8 D19): every Scrum project, and a
+ * Kanban project whose board uses one. False for anyone who can't browse it, as for a missing one.
+ */
+export async function projectHasBacklog(database: Database, actor: Actor | null, key: string): Promise<boolean> {
+  return withTransaction(database, async (tx) => {
+    try {
+      const { project } = await requireProjectPermission(tx, actor, { key }, "project.browse");
+      if (project.template === "scrum") return true;
+      const [board] = await tx
+        .select({ backlogEnabled: boards.backlogEnabled })
+        .from(boards)
+        .where(eq(boards.projectId, project.id));
+      return board?.backlogEnabled ?? false;
+    } catch (error) {
+      if (error instanceof AppError) return false;
+      throw error;
+    }
   });
 }

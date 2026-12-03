@@ -13,8 +13,10 @@ import {
   DescriptionField,
   Detail,
   DueDateField,
+  EstimateField,
   LabelsField,
   PriorityShown,
+  SprintField,
   SummaryField,
   TypeShown,
 } from "@/components/item-fields";
@@ -238,6 +240,23 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
               shown={<DateText value={item.dueDate} />}
               mayEdit={mayEdit}
             />
+            <EstimateField
+              key={`estimate-${item.estimate}`}
+              itemId={item.id}
+              value={item.estimate}
+              unit={item.estimateUnit}
+              mayEdit={mayEdit}
+            />
+            {item.project.template === "scrum" && (item.plansSprint || item.level === "subtask") && (
+              <SprintField
+                key={`sprint-${item.sprint?.id ?? "backlog"}`}
+                itemId={item.id}
+                value={item.sprint}
+                choices={item.sprints}
+                mayChoose={mayEdit && item.plansSprint}
+                inherited={item.level === "subtask"}
+              />
+            )}
             <Detail label="Created">
               <span className="inline-block pt-1.5">
                 <DateText value={item.createdAt} time />

@@ -101,6 +101,35 @@ export function normalizeDueDate(input: string): string | null {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(input) ? input : null;
 }
 
+/** Estimates are 0 to 9,999.99, in the project's unit (5.5, Phase 8 D14). */
+export const MAX_ESTIMATE = 9999.99;
+
+/**
+ * An estimate from a number or typed text: at most two decimals, from 0 to 9,999.99. Null for an
+ * empty one; undefined when it isn't an estimate.
+ */
+export function normalizeEstimate(input: unknown): number | null | undefined {
+  if (input === null) return null;
+  let text: string;
+  if (typeof input === "number") {
+    if (!Number.isFinite(input)) return undefined;
+    text = String(input);
+  } else if (typeof input === "string") {
+    text = input.trim();
+    if (text === "") return null;
+  } else return undefined;
+  if (!/^\d{1,4}(\.\d{1,2})?$/.test(text)) return undefined;
+  const value = Number(text);
+  return value >= 0 && value <= MAX_ESTIMATE ? value : undefined;
+}
+
+/** An estimate as people read it: no trailing zeros, with the unit. */
+export function formatEstimate(value: number, unit: "points" | "hours"): string {
+  const number = String(Math.round(value * 100) / 100);
+  if (unit === "hours") return `${number} h`;
+  return value === 1 ? "1 point" : `${number} points`;
+}
+
 export type ItemKey = { projectKey: string; number: number };
 
 /** `WEB-12`, in any case (D4). Null for anything else, which looks the same as a missing item. */
@@ -170,12 +199,14 @@ export const EDITABLE_FIELDS = [
   "assignee",
   "labels",
   "dueDate",
+  "estimate",
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 /**
  * What history records, besides the editable fields (D20). Phase 6 adds status and resolution;
  * `status-moved` is a move made by a published workflow change rather than a transition (C1).
+ * Phase 8 adds the estimate (an editable field) and the sprint (D2), so reports can be rebuilt (C4).
  */
 export const HISTORY_FIELDS = [
   ...EDITABLE_FIELDS,
@@ -184,6 +215,7 @@ export const HISTORY_FIELDS = [
   "status",
   "status-moved",
   "resolution",
+  "sprint",
 ] as const;
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
 
