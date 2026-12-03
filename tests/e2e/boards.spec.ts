@@ -196,7 +196,12 @@ test("an administrator puts two statuses in one column; open boards update and a
   await expect(column(second, "Selected")).toHaveCount(0, LIVE);
   await drag(second, key(3), "Backlog");
   const choice = second.getByRole("group", { name: `Move ${key(3)} to which status in Backlog?` });
-  await choice.getByRole("button", { name: "Selected" }).click();
+  // dnd-kit ignores clicks for 50 ms after a drop, so a click that fast is tried again. Picking
+  // closes the question.
+  await expect(async () => {
+    await choice.getByRole("button", { name: "Selected", exact: true }).click({ timeout: 1_000 });
+    await expect(choice).toBeHidden({ timeout: 500 });
+  }).toPass();
   await expect(column(second, "Backlog").locator(card(second, key(3)))).toBeVisible();
   // What the board tells screen readers once the server has the move.
   await expect(second.getByText(`${key(3)} moved to Selected.`)).toBeAttached();

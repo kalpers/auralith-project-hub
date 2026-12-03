@@ -68,6 +68,7 @@ As approved in `docs/Phase-7-Boards-Implementation-Plan.md`. Details decided whi
   - With swimlanes on and nothing matching the filters, the board showed no columns. It now shows the empty columns.
   - Screen-reader-only text inside off-screen columns stretched the page sideways at narrow widths. The column area is now positioned, so it scrolls in its own box.
   - dnd-kit's generated IDs differed between the server and the browser and caused a hydration warning. The board now passes a stable ID.
+  - Found by CI on `06ac0b5`: after picking a status in the "which status?" question, the question stayed open. It now closes.
 
 ## Migrations
 
@@ -101,7 +102,7 @@ All three were reviewed and applied with `npm run db:migrate` to the development
 | Atlassian names, icons, colors or copy | None in the changed and new files outside `docs/`. The sidebar icon is Lucide's `Columns3` |
 | Package licenses | `@dnd-kit/core`, `@dnd-kit/accessibility`, `@dnd-kit/utilities`: MIT. `tslib`: 0BSD |
 | Secrets | None in the changed and new files |
-| CI | Not run; nothing is committed or pushed |
+| CI | Failed on `06ac0b5`: "an administrator puts two statuses in one column" lost its click on the status question. dnd-kit ignores every click for 50 ms after a drop (so a drop doesn't also click what is under the pointer), and against the production build the test clicked inside that window. I reproduced it locally (2 of 4 production runs). The test now tries the click again until the question closes, and the question now closes when a status is picked. After the fix: 6 of 6 production runs of `boards.spec.ts` and a full production run (46) passed, along with lint, typecheck and build. CI on the fix not yet run |
 
 ## Tests executed
 

@@ -402,7 +402,10 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
       {choosing && (
         <StatusChoice
           choice={choosing}
-          onPick={(statusId) => void send(choosing.card, choosing.column, statusId, choosing.position)}
+          onPick={(statusId) => {
+            setChoosing(null);
+            void send(choosing.card, choosing.column, statusId, choosing.position);
+          }}
           onCancel={() => setChoosing(null)}
         />
       )}
