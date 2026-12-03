@@ -96,10 +96,13 @@ export default async function ProjectSettingsPage({
           name: project.name,
           color: project.color,
           mayAdminister: true,
+          board: project.template !== "basic",
         },
       }}
     >
-      <SettingsTabs projectKey={project.key} current="" openRequests={project.openRequests} />
+      <SettingsTabs projectKey={project.key} current="" openRequests={project.openRequests}
+        board={project.template !== "basic"}
+      />
       <Section title="Details">
         {project.leadHasAccess === false && (
           <Notice kind="warning">

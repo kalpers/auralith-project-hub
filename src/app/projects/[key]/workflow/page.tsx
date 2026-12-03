@@ -96,6 +96,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ key: 
           name: project.name,
           color: project.color,
           mayAdminister: admin !== null,
+          board: project.template !== "basic",
         },
       }}
     >

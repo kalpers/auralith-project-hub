@@ -1,24 +1,36 @@
 "use client";
 
-import { GitBranch, LayoutDashboard, ListTodo, Settings } from "lucide-react";
+import { Columns3, GitBranch, LayoutDashboard, ListTodo, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-/** A project's screens, with the current one marked (Phase 4, Phase 5, Phase 6). */
+/** A project's screens, with the current one marked (Phase 4 to Phase 7). */
 export function ProjectSidebar({
   projectKey,
   header,
   mayAdminister,
+  hasBoard,
 }: {
   projectKey: string;
   header: ReactNode;
   mayAdminister: boolean;
+  hasBoard: boolean;
 }) {
   const pathname = usePathname();
   const base = `/projects/${projectKey}`;
   const places = [
     { href: base, label: "Summary", Icon: LayoutDashboard, current: pathname === base },
+    ...(hasBoard
+      ? [
+          {
+            href: `${base}/board`,
+            label: "Board",
+            Icon: Columns3,
+            current: pathname.startsWith(`${base}/board`),
+          },
+        ]
+      : []),
     {
       href: `${base}/items`,
       label: "Items",

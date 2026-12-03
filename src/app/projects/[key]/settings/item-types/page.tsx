@@ -20,10 +20,18 @@ export default async function ProjectItemTypesPage({ params }: { params: Promise
     <Page
       title={`${project.name}: settings`}
       sidebar={{
-        project: { key: project.key, name: project.name, color: project.color, mayAdminister: true },
+        project: {
+          key: project.key,
+          name: project.name,
+          color: project.color,
+          mayAdminister: true,
+          board: project.template !== "basic",
+        },
       }}
     >
-      <SettingsTabs projectKey={project.key} current="/item-types" openRequests={project.openRequests} />
+      <SettingsTabs projectKey={project.key} current="/item-types" openRequests={project.openRequests}
+        board={project.template !== "basic"}
+      />
       <h2 className="mb-3 text-lg font-semibold">Item types</h2>
       <Notice kind="info">
         Turning a type off stops new items of that type. Items that already have it keep it. Keep at

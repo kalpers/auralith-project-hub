@@ -5,26 +5,30 @@ import { Badge } from "./fields";
 const TABS = [
   { path: "", label: "Details and access" },
   { path: "/item-types", label: "Item types" },
+  { path: "/board", label: "Board" },
   { path: "/restricted", label: "Restricted items" },
   { path: "/requests", label: "Requests" },
 ] as const;
 
 export type SettingsTab = (typeof TABS)[number]["path"];
 
-/** The parts of a project's settings (Phase 5 screens). */
+/** The parts of a project's settings (Phase 5 screens, and the board's from Phase 7). */
 export function SettingsTabs({
   projectKey,
   current,
   openRequests,
+  board,
 }: {
   projectKey: string;
   current: SettingsTab;
   openRequests: number;
+  /** Scrum and Kanban projects have a board to set up (Phase 7 D2). */
+  board: boolean;
 }) {
   return (
     <nav aria-label="Settings" className="mb-6 border-b border-line">
       <ul className="flex flex-wrap gap-x-1">
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => board || tab.path !== "/board").map((tab) => {
           const active = tab.path === current;
           return (
             <li key={tab.path}>

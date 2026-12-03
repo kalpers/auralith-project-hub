@@ -113,6 +113,7 @@ const moveStatuses: JobKind<Input, Cursor, Result> = {
         .set({
           statusId: to,
           resolutionId,
+          ...(to !== item.statusId && { statusChangedAt: sql`now()` }),
           version: sql`${workItems.version} + 1`,
           updatedAt: sql`now()`,
         })

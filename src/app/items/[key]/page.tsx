@@ -57,6 +57,7 @@ export default async function ItemPage({ params }: { params: Promise<{ key: stri
           name: item.project.name,
           color: item.project.color,
           mayAdminister: may.has("project.administer"),
+          board: item.project.template !== "basic",
         },
       }}
       before={

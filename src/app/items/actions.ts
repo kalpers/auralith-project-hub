@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { PERMISSION_LABELS } from "@/components/project-labels";
 import { isEmailEnabled } from "@/config/runtime";
 import { getDatabase } from "@/db";
 import type { ActionState } from "@/http/action-state";
 import { runAction, runCall, text } from "@/http/run-action";
+import { refusalMessage } from "@/http/transition-messages";
 import { AppError } from "@/infrastructure/errors/app-error";
 import {
   dismissAccessRequest,
@@ -41,7 +41,6 @@ import {
   updateItemField,
   type FieldSaveResult,
 } from "@/modules/work-items/work-items";
-import { REQUIRABLE_FIELD_LABELS } from "@/modules/workflows/workflow-rules";
 import { TransitionRefusedError, transitionItem } from "@/workflows/transition-item";
 
 const uuid = z.uuid();
@@ -297,20 +296,6 @@ export type TransitionResult =
   | { outcome: "refused"; message: string; stale: boolean };
 
 /** Why a move was refused, in words (3.5, Phase 6 D11). */
-function refusalMessage(error: TransitionRefusedError): string {
-  const { refusal } = error;
-  switch (refusal.reason) {
-    case "stale":
-      return "Someone else changed this item's status, so it wasn't moved. Its current status is shown now.";
-    case "no-transition":
-      return "The workflow doesn't allow this move from the item's current status.";
-    case "permission":
-      return `Only people who can "${PERMISSION_LABELS[refusal.permission]}" may make this move.`;
-    case "fields":
-      return `Fill in ${refusal.fields.map((field) => REQUIRABLE_FIELD_LABELS[field].toLowerCase()).join(", ")} first.`;
-  }
-}
-
 /** Moves an item through its workflow (3.5, 3.6, Phase 6 D11, D12). A refusal says why. */
 export async function transitionItemAction(input: {
   itemId: string;

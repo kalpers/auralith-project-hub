@@ -18,6 +18,8 @@ import { getSbu, listSbuMembers, listSbus, reviewSbuAccess } from "@/modules/sbu
 import { listProjectAccessRequests } from "@/modules/work-items/access-requests";
 import { LIST_SORTS, parseItemKey, type ListSort } from "@/modules/work-items/item-rules";
 import { getProjectItemTypes, listItemTypes } from "@/modules/work-items/item-types";
+import { parseBoardView } from "@/modules/boards/board-rules";
+import { getBoard, getBoardSettings } from "@/modules/boards/boards";
 import { getWorkflow } from "@/modules/workflows/workflows";
 import { getItemRestriction, listRestrictedItems } from "@/modules/work-items/restrictions";
 import {
@@ -202,3 +204,15 @@ export const loadItemTypesPage = (actor: Actor) =>
 
 export const loadWorkflowPage = (actor: Actor, key: string) =>
   loadForPage(() => getWorkflow(getDatabase(), actor, { projectKey: key }));
+
+/** A board, with its lanes, quick filters and card count from the address (Phase 7 D17, D18). */
+export const loadBoardPage = (actor: Actor, key: string, view: ReturnType<typeof parseBoardView>) =>
+  loadForPage(() =>
+    getBoard(getDatabase(), actor, { projectKey: key, filters: view.filters, cards: view.cards }),
+  );
+
+export const loadBoardSettingsPage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    const project = await administeredProject(actor, key);
+    return { project, settings: await getBoardSettings(getDatabase(), actor, { projectKey: key }) };
+  });

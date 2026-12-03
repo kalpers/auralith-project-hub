@@ -19,6 +19,7 @@ import {
 import { AppError } from "@/infrastructure/errors/app-error";
 import { claimNextJob, deleteOldFinishedJobs, runBatch, runJobs } from "@/infrastructure/jobs/run-jobs";
 import { jobKinds } from "@/infrastructure/jobs/job-kinds";
+import { spacedRanks } from "@/modules/boards/rank";
 import type { Actor } from "@/modules/permissions/authorize";
 import { getItem, listItemHistory, listProjectItems, updateItemField } from "@/modules/work-items/work-items";
 import { STATUS_MOVE_JOB } from "@/modules/workflows/status-move-job";
@@ -536,7 +537,8 @@ describe("removing statuses that hold items (C1, D14)", () => {
     void _id;
     void _number;
     await db().insert(workItems).values(
-      Array.from({ length: total }, (_, i) => ({ ...base, number: 1000 + i, statusId: doing.id })),
+      // Each needs its own rank, after the item it copies (Phase 7 D15).
+      spacedRanks(total, "zz").map((rank, i) => ({ ...base, number: 1000 + i, statusId: doing.id, rank })),
     );
     const { jobId } = await publish(row.id, { ...workflow.published, statuses: [todo, done], transitions: workflow.published.transitions.filter((t) => t.to !== doing.id) }, { [doing.id]: todo.id });
 

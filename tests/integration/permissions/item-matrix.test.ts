@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDatabase } from "@/db";
 import { itemAccessRequests, sbuMemberships, users, userSessions } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
+import * as boardsModule from "@/modules/boards/boards";
 import { openLiveTopic } from "@/modules/live-updates/live-hub";
 import type { Actor } from "@/modules/permissions/authorize";
 import * as requestsModule from "@/modules/work-items/access-requests";
@@ -13,6 +14,7 @@ import * as typesModule from "@/modules/work-items/item-types";
 import * as restrictionsModule from "@/modules/work-items/restrictions";
 import * as itemsModule from "@/modules/work-items/work-items";
 import * as workflowsModule from "@/modules/workflows/workflows";
+import * as moveCardModule from "@/workflows/move-card";
 import * as transitionModule from "@/workflows/transition-item";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
@@ -29,8 +31,18 @@ const staleMove = (itemId: string) => (actor: Actor | null) =>
     requestKey: randomUUID(),
   });
 
+/** The same for a card dropped on the board (Phase 7 D10). */
+const staleDrop = (itemId: string) => (actor: Actor | null) =>
+  moveCardModule.moveCard(db(), actor, {
+    itemId,
+    shownStatusId: randomUUID(),
+    toStatusId: randomUUID(),
+    position: null,
+    requestKey: randomUUID(),
+  });
+
 /**
- * Phase 5's permission matrix, with Phase 6's workflow operations: every work item operation, for Phase 4's actors plus a member outside
+ * Phase 5's permission matrix, with Phase 6's workflow operations and Phase 7's boards: every work item operation, for Phase 4's actors plus a member outside
  * a restriction (Phase 5 Tests). "allowed" means authorization passed; the arguments are chosen so an
  * allowed call changes little or fails afterwards with a conflict or a validation error.
  */
@@ -266,6 +278,20 @@ const operations: Record<string, Operation> = {
     rule: administer,
     run: (actor) => workflowsModule.restartStatusMove(db(), actor, { projectId, expectedVersion: 0 }),
   },
+  getBoard: {
+    rule: browse,
+    run: (actor) => boardsModule.getBoard(db(), actor, { projectKey, filters: [], cards: 100 }),
+  },
+  moveCard: { rule: members, run: (actor) => staleDrop(itemId)(actor) },
+  getBoardSettings: {
+    rule: administer,
+    run: (actor) => boardsModule.getBoardSettings(db(), actor, { projectKey }),
+  },
+  saveBoardSettings: {
+    rule: administer,
+    run: (actor) =>
+      boardsModule.saveBoardSettings(db(), actor, { projectId, expectedVersion: 0, settings: {} }),
+  },
   setProjectItemTypes: {
     rule: administer,
     // No standard type, so an allowed call is refused as invalid.
@@ -327,6 +353,7 @@ const restrictedOperations: Record<string, Operation> = {
     run: (actor) => openLiveTopic(db(), actor, { itemId: restrictedId }),
   },
   transitionItem: { rule: restricted, run: (actor) => staleMove(restrictedId)(actor) },
+  moveCard: { rule: restricted, run: (actor) => staleDrop(restrictedId)(actor) },
 };
 
 function expected(person: Who, rule: Rule): Result {
@@ -434,7 +461,10 @@ afterAll(() => setRequireTwoStep(false));
 
 // Helpers for other commands inside a transaction, never called with a request's actor.
 const notProtected = [
+  "applyStarterBoard",
   "applyStarterWorkflow",
+  "applyTransition",
+  "syncBoardWithWorkflow",
   "applyTemplateTypes",
   "initialStatusId",
   "listResolutions",
@@ -454,6 +484,8 @@ it("covers every exported operation", () => {
     typesModule,
     workflowsModule,
     transitionModule,
+    boardsModule,
+    moveCardModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -498,6 +530,22 @@ describe("lists agree with single checks (D22)", () => {
     expect(total).toBe(items.length);
   });
 
+  it.each(BROWSERS)("the board for %s", async (person) => {
+    const view = await boardsModule.getBoard(db(), actors[person], { projectKey, filters: [], cards: 100 });
+    const shown = new Set(view.cards.map((card) => card.id));
+    expect(shown.has(restrictedId)).toBe(IN_RESTRICTION.includes(person));
+    expect(shown.has(itemId)).toBe(true);
+    const { items } = await itemsModule.listProjectItems(db(), actors[person], {
+      projectKey,
+      sort: "key",
+      descending: false,
+      page: 1,
+    });
+    // Every item here is a task in a mapped status, so the board and the list agree.
+    expect([...shown].sort()).toEqual(items.map((item) => item.id).sort());
+    expect(view.columns.reduce((total, column) => total + column.count, 0)).toBe(items.length);
+  });
+
   it("an admin's restricted list never shows a summary", async () => {
     const list = await restrictionsModule.listRestrictedItems(db(), actors["direct administrator"], projectId);
     expect(list.map((item) => item.itemId)).toContain(restrictedId);
@@ -533,6 +581,7 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
       itemsModule.findAssignees(db(), actor, { projectId, itemId: id, query: "te" }),
     live: (actor, id) => openLiveTopic(db(), actor, { itemId: id }),
     transitionItem: (actor, id) => staleMove(id)(actor),
+    moveCard: (actor, id) => staleDrop(id)(actor),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(

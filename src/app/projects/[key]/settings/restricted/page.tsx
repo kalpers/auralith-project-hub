@@ -24,10 +24,18 @@ export default async function RestrictedItemsPage({ params }: { params: Promise<
     <Page
       title={`${project.name}: settings`}
       sidebar={{
-        project: { key: project.key, name: project.name, color: project.color, mayAdminister: true },
+        project: {
+          key: project.key,
+          name: project.name,
+          color: project.color,
+          mayAdminister: true,
+          board: project.template !== "basic",
+        },
       }}
     >
-      <SettingsTabs projectKey={project.key} current="/restricted" openRequests={project.openRequests} />
+      <SettingsTabs projectKey={project.key} current="/restricted" openRequests={project.openRequests}
+        board={project.template !== "basic"}
+      />
       <h2 className="mb-3 text-lg font-semibold">Restricted items</h2>
       <Notice kind="info">
         Only the people chosen can see these items, even administrators. Removing a restriction

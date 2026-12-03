@@ -18,12 +18,16 @@ export type ProjectHeader = {
   name: string;
   color: ProjectColor;
   mayAdminister: boolean;
+  /** Scrum and Kanban projects have a board (1.3, Phase 7 D2). */
+  board: boolean;
 };
 
 const WIDTHS = {
   /** Forms and text: a readable line length. */
   normal: "max-w-3xl",
   wide: "max-w-6xl",
+  /** Boards: as wide as the window, scrolling sideways inside. */
+  full: "max-w-none",
 };
 
 /**
@@ -83,6 +87,7 @@ export async function Page({
             <ProjectSidebar
               projectKey={project.key}
               mayAdminister={project.mayAdminister}
+              hasBoard={project.board}
               header={
                 <div className="flex items-center gap-2">
                   <ProjectAvatar projectKey={project.key} color={project.color} size={28} />

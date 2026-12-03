@@ -34,6 +34,7 @@ export default async function CreateItemPage({
           name: project.name,
           color: project.color,
           mayAdminister: project.permissions.includes("project.administer"),
+          board: project.template !== "basic",
         },
       }}
       before={

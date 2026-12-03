@@ -22,7 +22,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ key: s
     <Page
       title={project.name}
       sidebar={{
-        project: { key: project.key, name: project.name, color: project.color, mayAdminister },
+        project: {
+          key: project.key,
+          name: project.name,
+          color: project.color,
+          mayAdminister,
+          board: project.template !== "basic",
+        },
       }}
     >
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">

@@ -105,6 +105,13 @@ export const auditEventDefinitions = {
     resolutionsChanged: count,
   }),
   "workflows.status-move-restarted": z.strictObject({ jobId: z.uuid() }),
+  // Boards (Phase 7 D6): counts only, never column or status names.
+  "boards.updated": z.strictObject({
+    columnsAdded: count,
+    columnsRemoved: count,
+    columnsKept: count,
+    statusesOffBoard: count,
+  }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

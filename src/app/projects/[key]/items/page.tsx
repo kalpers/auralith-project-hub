@@ -57,6 +57,7 @@ export default async function ItemsPage({
           name: project.name,
           color: project.color,
           mayAdminister: project.permissions.includes("project.administer"),
+          board: project.template !== "basic",
         },
       }}
       actions={

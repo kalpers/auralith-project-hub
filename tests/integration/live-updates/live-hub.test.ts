@@ -16,7 +16,9 @@ import type { LiveMessage } from "@/modules/live-updates/live-rules";
 import { removeSbuMember } from "@/modules/sbus/sbus";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
 import { updateItemField } from "@/modules/work-items/work-items";
+import { getBoard, getBoardSettings, saveBoardSettings } from "@/modules/boards/boards";
 import { getWorkflow, publishWorkflow } from "@/modules/workflows/workflows";
+import { moveCard } from "@/workflows/move-card";
 import { transitionItem } from "@/workflows/transition-item";
 
 import { actorFor, createUser } from "../../helpers/accounts";
@@ -284,6 +286,68 @@ describe("workflows (Phase 6 D17)", () => {
       expect(listener.messages).toEqual([{ type: "project.refresh" }]);
     }
     expect(bobHidden.messages.filter((m) => m.type === "project.refresh")).toEqual([]);
+    expect(elsewhere.messages).toEqual([]);
+  });
+});
+
+describe("boards (Phase 7 D20)", () => {
+  it("tells readers who can view a card that it moved or changed place, and no one else", async () => {
+    const a = await createTestItem(alice.actor, projectId);
+    const b = await createTestItem(alice.actor, projectId);
+    const hidden = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await settle();
+    const bobBoard = listen(bob.actor, { kind: "project", projectId });
+    const view = await getBoard(db(), alice.actor, { projectKey: await keyOf(), filters: [], cards: 100 });
+    const doing = view.columns[2].statuses[0].id;
+    const backlog = view.columns[0].statuses[0].id;
+    // A move to another column, a change of place, and a move of a card Bob can't see.
+    await moveCard(db(), alice.actor, {
+      itemId: a.itemId,
+      shownStatusId: backlog,
+      toStatusId: doing,
+      position: null,
+      requestKey: randomUUID(),
+    });
+    await moveCard(db(), alice.actor, {
+      itemId: b.itemId,
+      shownStatusId: backlog,
+      toStatusId: null,
+      position: { afterItemId: a.itemId },
+      requestKey: randomUUID(),
+    });
+    await moveCard(db(), alice.actor, {
+      itemId: hidden.itemId,
+      shownStatusId: backlog,
+      toStatusId: doing,
+      position: null,
+      requestKey: randomUUID(),
+    });
+    await eventually(() => bobBoard.messages.length >= 2, "the moves");
+    await settle();
+    expect(bobBoard.messages).toEqual([
+      { type: "item.changed", itemId: a.itemId },
+      { type: "item.changed", itemId: b.itemId },
+    ]);
+  });
+
+  it("tells the project's open screens to refresh when the board's settings change, with no IDs", async () => {
+    await settle();
+    const bobBoard = listen(bob.actor, { kind: "project", projectId });
+    const elsewhere = listen(bob.actor, { kind: "project", projectId: randomUUID() });
+    const settings = await getBoardSettings(db(), admin.actor, { projectKey: await keyOf() });
+    await saveBoardSettings(db(), admin.actor, {
+      projectId,
+      expectedVersion: settings.board.version,
+      settings: {
+        columns: settings.columns.map((c, i) => (i === 0 ? { ...c, name: `${c.name} now` } : c)),
+        hideDoneAfterDays: settings.board.hideDoneAfterDays,
+      },
+    });
+    await eventually(() => bobBoard.messages.length > 0, "the refresh");
+    await settle();
+    expect(bobBoard.messages).toEqual([{ type: "project.refresh" }]);
     expect(elsewhere.messages).toEqual([]);
   });
 });

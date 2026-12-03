@@ -15,6 +15,7 @@ import { AppError } from "@/infrastructure/errors/app-error";
 import { queueJob } from "@/infrastructure/jobs/queue-job";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
+import { syncBoardWithWorkflow } from "@/modules/boards/boards";
 import { announceProjectChange } from "@/modules/live-updates/live-events";
 import type { Actor } from "@/modules/permissions/authorize";
 import { requireProjectPermission } from "@/modules/permissions/project-access";
@@ -330,7 +331,13 @@ export async function getWorkflow(database: Database, actor: Actor | null, input
       };
     }
     return {
-      project: { id: project.id, key: project.key, name: project.name, color: project.color },
+      project: {
+        id: project.id,
+        key: project.key,
+        name: project.name,
+        color: project.color,
+        template: project.template,
+      },
       permissions: PROJECT_PERMISSIONS.filter((permission) => permissions.has(permission)),
       workflowId: workflow.id,
       version: workflow.version,
@@ -463,6 +470,8 @@ export async function publishWorkflow(
       });
 
     const written = await writeDefinition(tx, workflow, live, definition);
+    // The board follows in the same version (Phase 7 D4).
+    await syncBoardWithWorkflow(tx, project.id, liveIds, written);
     const idOf = new Map(definition.statuses.map((status, index) => [status.id, written.statuses[index].id]));
     const version = workflow.publishedVersion + 1;
     await tx.insert(workflowVersions).values({

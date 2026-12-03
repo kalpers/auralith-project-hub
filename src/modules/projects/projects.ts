@@ -34,6 +34,7 @@ import {
   type StoredPermission,
 } from "@/modules/permissions/project-permissions";
 import { getSbuPermissions, requireSbuPermission } from "@/modules/permissions/sbu-access";
+import { applyStarterBoard } from "@/modules/boards/boards";
 import { applyTemplateTypes } from "@/modules/work-items/item-types";
 import { applyStarterWorkflow } from "@/modules/workflows/workflows";
 
@@ -213,6 +214,7 @@ export async function createProject(
     if (defaults.length > 0) await tx.insert(projectRolePermissions).values(defaults);
     await applyTemplateTypes(tx, project);
     await applyStarterWorkflow(tx, project);
+    await applyStarterBoard(tx, project);
     await writeAuditEvent(tx, {
       ...about(actor!, project),
       event: "projects.created",

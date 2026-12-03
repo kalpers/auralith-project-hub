@@ -132,6 +132,13 @@ export const workItems = pgTable(
       .references(() => workflowStatuses.id),
     /** Set exactly while the status is in the Done category (3.6, Phase 6 D10). */
     resolutionId: uuid("resolution_id").references(() => resolutions.id),
+    /** When the status last changed, for hiding old Done items on Kanban boards (4.7, Phase 7 D17). */
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Board and backlog order: a fractional key compared byte by byte (`README.md` 4, Phase 7 D15).
+     * Always read and compared with `collate "C"`.
+     */
+    rank: text("rank").notNull(),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -143,6 +150,7 @@ export const workItems = pgTable(
     index("work_items_assignee_index").on(table.assigneeUserId),
     index("work_items_reporter_index").on(table.reporterUserId),
     index("work_items_project_status_index").on(table.projectId, table.statusId),
+    uniqueIndex("work_items_rank_unique").on(table.projectId, sql`(${table.rank} collate "C")`),
     check("work_items_number_check", sql`${table.number} > 0`),
     check(
       "work_items_summary_check",

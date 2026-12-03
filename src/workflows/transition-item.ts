@@ -5,7 +5,7 @@ import { resolutions, workItemLabels, workItems } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { runIdempotent } from "@/infrastructure/idempotency/run-idempotent";
 import type { JsonValue } from "@/infrastructure/idempotency/request-hash";
-import { withTransaction } from "@/infrastructure/transactions/with-transaction";
+import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
 import { requireItemPermission, type AuthorizedItem } from "@/modules/permissions/item-access";
@@ -74,70 +74,84 @@ export async function transitionItem(
         });
       },
       execute: async () => {
-        const { item, project, permissions } = authorized!;
-        if (item.statusId !== input.shownStatusId) {
-          throw new TransitionRefusedError({ reason: "stale", currentStatusId: item.statusId });
-        }
-        const { statuses, transitions } = await loadWorkflow(tx, project.id, { lock: true });
-        const target = statuses.find((status) => status.id === input.toStatusId && !status.removed);
-        const transition = target && findTransition(transitions, item.statusId, target.id);
-        if (!target || !transition) throw new TransitionRefusedError({ reason: "no-transition" });
-        if (transition.permission && !permissions.has(transition.permission)) {
-          throw new TransitionRefusedError({ reason: "permission", permission: transition.permission });
-        }
-        if (transition.requiredFields.length > 0) {
-          const labels = await tx
-            .select({ label: workItemLabels.label })
-            .from(workItemLabels)
-            .where(eq(workItemLabels.itemId, item.id));
-          const missing = missingFields(transition.requiredFields, {
-            assigneeUserId: item.assigneeUserId,
-            dueDate: item.dueDate,
-            labels: labels.map((row) => row.label),
-            hasDescription: item.description !== null,
-          });
-          if (missing.length > 0) throw new TransitionRefusedError({ reason: "fields", fields: missing });
-        }
-
-        const known = await tx
-          .select({ id: resolutions.id, rank: resolutions.rank })
-          .from(resolutions)
-          .where(eq(resolutions.organizationId, item.organizationId));
-        if (input.resolutionId !== null) {
-          if (target.category !== "done" || !known.some((r) => r.id === input.resolutionId)) {
-            throw new AppError("validation_failed");
-          }
-        }
-        const fallback = known.find((r) => r.rank === DEFAULT_RESOLUTION_RANK)!;
-        const resolutionId = resolutionAfter({
-          to: target.category,
-          current: item.resolutionId,
-          chosen: input.resolutionId,
-          fallback: fallback.id,
-        });
-
-        await tx
-          .update(workItems)
-          .set({
-            statusId: target.id,
-            resolutionId,
-            version: sql`${workItems.version} + 1`,
-            updatedAt: sql`now()`,
-          })
-          .where(and(eq(workItems.id, item.id), eq(workItems.statusId, item.statusId)));
-        const entries: HistoryEntry[] = [{ field: "status", from: item.statusId, to: target.id }];
-        if (resolutionId !== item.resolutionId) {
-          entries.push({ field: "resolution", from: item.resolutionId, to: resolutionId });
-        }
-        await writeHistory(tx, item, user.id, entries);
-        await announceItemChange(tx, {
-          projectId: project.id,
-          itemId: item.id,
-          parentId: item.parentId,
-          change: "updated",
-        });
-        return { itemId: item.id };
+        await applyTransition(tx, authorized!, input);
+        return { itemId: input.itemId };
       },
     });
+  });
+}
+
+/**
+ * The transition's checks and writes, for an item already locked and authorized with "transition
+ * items" in the caller's transaction (D11). `transitionItem` uses it, and so does the board's move
+ * (Phase 7 D10), so both apply the same rules and write the status in this one place (Phase 6 C1).
+ */
+export async function applyTransition(
+  tx: Transaction,
+  authorized: AuthorizedItem,
+  input: Pick<TransitionInput, "shownStatusId" | "toStatusId" | "resolutionId">,
+): Promise<void> {
+  const { user, item, project, permissions } = authorized;
+  if (item.statusId !== input.shownStatusId) {
+    throw new TransitionRefusedError({ reason: "stale", currentStatusId: item.statusId });
+  }
+  const { statuses, transitions } = await loadWorkflow(tx, project.id, { lock: true });
+  const target = statuses.find((status) => status.id === input.toStatusId && !status.removed);
+  const transition = target && findTransition(transitions, item.statusId, target.id);
+  if (!target || !transition) throw new TransitionRefusedError({ reason: "no-transition" });
+  if (transition.permission && !permissions.has(transition.permission)) {
+    throw new TransitionRefusedError({ reason: "permission", permission: transition.permission });
+  }
+  if (transition.requiredFields.length > 0) {
+    const labels = await tx
+      .select({ label: workItemLabels.label })
+      .from(workItemLabels)
+      .where(eq(workItemLabels.itemId, item.id));
+    const missing = missingFields(transition.requiredFields, {
+      assigneeUserId: item.assigneeUserId,
+      dueDate: item.dueDate,
+      labels: labels.map((row) => row.label),
+      hasDescription: item.description !== null,
+    });
+    if (missing.length > 0) throw new TransitionRefusedError({ reason: "fields", fields: missing });
+  }
+
+  const known = await tx
+    .select({ id: resolutions.id, rank: resolutions.rank })
+    .from(resolutions)
+    .where(eq(resolutions.organizationId, item.organizationId));
+  if (input.resolutionId !== null) {
+    if (target.category !== "done" || !known.some((r) => r.id === input.resolutionId)) {
+      throw new AppError("validation_failed");
+    }
+  }
+  const fallback = known.find((r) => r.rank === DEFAULT_RESOLUTION_RANK)!;
+  const resolutionId = resolutionAfter({
+    to: target.category,
+    current: item.resolutionId,
+    chosen: input.resolutionId,
+    fallback: fallback.id,
+  });
+
+  await tx
+    .update(workItems)
+    .set({
+      statusId: target.id,
+      resolutionId,
+      statusChangedAt: sql`now()`,
+      version: sql`${workItems.version} + 1`,
+      updatedAt: sql`now()`,
+    })
+    .where(and(eq(workItems.id, item.id), eq(workItems.statusId, item.statusId)));
+  const entries: HistoryEntry[] = [{ field: "status", from: item.statusId, to: target.id }];
+  if (resolutionId !== item.resolutionId) {
+    entries.push({ field: "resolution", from: item.resolutionId, to: resolutionId });
+  }
+  await writeHistory(tx, item, user.id, entries);
+  await announceItemChange(tx, {
+    projectId: project.id,
+    itemId: item.id,
+    parentId: item.parentId,
+    change: "updated",
   });
 }

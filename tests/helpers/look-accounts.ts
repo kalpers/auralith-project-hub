@@ -22,6 +22,7 @@ import { ROLE_DEFAULTS } from "../../src/modules/permissions/project-permissions
 import { and, eq } from "drizzle-orm";
 
 import type { BuiltInType } from "../../src/modules/work-items/item-rules";
+import { applyStarterBoard } from "../../src/modules/boards/boards";
 import { applyTemplateTypes } from "../../src/modules/work-items/item-types";
 import { applyStarterWorkflow, initialStatusId } from "../../src/modules/workflows/workflows";
 import { ensureOrganization } from "../../src/modules/organization/ensure-organization";
@@ -90,6 +91,7 @@ async function main() {
   const statusId = await database.transaction(async (tx) => {
     await applyTemplateTypes(tx, { id: project.id, organizationId, template: "scrum" });
     await applyStarterWorkflow(tx, { id: project.id, organizationId, template: "scrum" });
+    await applyStarterBoard(tx, { id: project.id, organizationId, template: "scrum" });
     return initialStatusId(tx, project.id);
   });
   // An item with a formatted description and a subtask, and a restricted item Pat has asked to see.
@@ -133,6 +135,7 @@ async function main() {
     priorityId: medium.id,
     reporterUserId: adminId,
     statusId,
+    rank: `V${number}`,
     ...values,
   });
   const [first] = await database

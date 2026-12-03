@@ -24,10 +24,18 @@ export default async function AccessRequestsPage({ params }: { params: Promise<{
     <Page
       title={`${project.name}: settings`}
       sidebar={{
-        project: { key: project.key, name: project.name, color: project.color, mayAdminister: true },
+        project: {
+          key: project.key,
+          name: project.name,
+          color: project.color,
+          mayAdminister: true,
+          board: project.template !== "basic",
+        },
       }}
     >
-      <SettingsTabs projectKey={project.key} current="/requests" openRequests={project.openRequests} />
+      <SettingsTabs projectKey={project.key} current="/requests" openRequests={project.openRequests}
+        board={project.template !== "basic"}
+      />
       <h2 className="mb-3 text-lg font-semibold">Access requests</h2>
       {requests.length === 0 ? (
         <Empty>No open requests.</Empty>

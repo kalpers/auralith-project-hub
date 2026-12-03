@@ -33,6 +33,7 @@ import {
   PROJECT_PERMISSIONS,
   type ProjectPermission,
 } from "@/modules/permissions/project-permissions";
+import { lockRanks, rankForNewItem } from "@/modules/boards/item-ranks";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import {
   missingFields,
@@ -272,6 +273,8 @@ export async function createItem(
   return withTransaction(database, async (tx) => {
     const user = await requireUser(tx, actor);
     const { requestKey, ...request } = input;
+    // Before any row lock, as every user of the project's ranks takes it (Phase 7 D16).
+    await lockRanks(tx, input.projectId, "shared");
 
     let authorized: Awaited<ReturnType<typeof requireProjectPermission>> | undefined;
     let parent: Awaited<ReturnType<typeof requireItemPermission>> | undefined;
@@ -333,24 +336,32 @@ export async function createItem(
           .set({ itemCounter: sql`${projects.itemCounter} + 1` })
           .where(eq(projects.id, project.id))
           .returning({ number: projects.itemCounter });
-        const [item] = await tx
-          .insert(workItems)
-          .values({
-            organizationId: project.organizationId,
-            projectId: project.id,
-            number,
-            itemTypeId: type.id,
-            summary,
-            description,
-            descriptionSchema: description ? CONTENT_SCHEMA : null,
-            priorityId: priority.id,
-            reporterUserId: user.id,
-            parentId: parent?.item.id ?? null,
-            dueDate,
-            // New items start in the workflow's initial status (Phase 6 D5).
-            statusId: await initialStatusId(tx, project.id),
-          })
-          .returning();
+        // At the bottom (Phase 7 D15). A move can take the same key at the same moment; then try
+        // again after it.
+        const values = {
+          organizationId: project.organizationId,
+          projectId: project.id,
+          number,
+          itemTypeId: type.id,
+          summary,
+          description,
+          descriptionSchema: description ? CONTENT_SCHEMA : null,
+          priorityId: priority.id,
+          reporterUserId: user.id,
+          parentId: parent?.item.id ?? null,
+          dueDate,
+          // New items start in the workflow's initial status (Phase 6 D5).
+          statusId: await initialStatusId(tx, project.id),
+        };
+        let item: ItemRow | undefined;
+        for (let attempt = 0; attempt < 5 && !item; attempt += 1) {
+          [item] = await tx
+            .insert(workItems)
+            .values({ ...values, rank: await rankForNewItem(tx, project.id) })
+            .onConflictDoNothing()
+            .returning();
+        }
+        if (!item) throw new AppError("conflict");
         await replaceLabels(tx, item.id, labels);
         if (input.restriction) {
           const members = await checkRestrictionMembers(tx, project, user.id, input.restriction);
@@ -471,7 +482,13 @@ export async function getItem(database: Database, actor: Actor | null, ref: Item
       id: item.id,
       key: formatItemKey(project.key, item.number),
       version: item.version,
-      project: { id: project.id, key: project.key, name: project.name, color: project.color },
+      project: {
+        id: project.id,
+        key: project.key,
+        name: project.name,
+        color: project.color,
+        template: project.template,
+      },
       level,
       summary: item.summary,
       description,
