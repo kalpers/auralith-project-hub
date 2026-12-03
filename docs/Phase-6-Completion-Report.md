@@ -1,6 +1,6 @@
 # Phase 6 Completion Report
 
-**Status: ready for owner review. Not committed.**
+**Status: accepted by the owner, 2026-12-03. Committed as `0261444`; CI passed.**
 
 ## Summary
 
@@ -104,7 +104,7 @@ All four were reviewed and applied with `npm run db:migrate` to the development 
 | Theme tokens | No new tokens. Categories use `hover`/`control` (To do), `info` (In progress) and `success` (Done), and the name is always shown. The raw-color test passes |
 | Atlassian names, icons, colors or copy | None in the changed and new files outside `docs/`. The sidebar icon is Lucide's `GitBranch` |
 | Secrets | None in the changed and new files |
-| CI | Not run: nothing is committed or pushed yet |
+| CI | Passed on GitHub Actions for `0261444` |
 
 ## Tests executed
 
