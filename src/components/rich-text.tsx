@@ -9,6 +9,8 @@ import {
   type RichText as Document,
 } from "@/modules/work-items/content";
 
+import { RichImage } from "./rich-image";
+
 /**
  * Shows stored rich text as React elements (D13). There is no HTML string anywhere: React escapes
  * every text, and only the elements below can appear. Links are checked again when shown.
@@ -165,6 +167,8 @@ function BlockView({ block, names }: { block: Block; names: Record<string, strin
       );
     case "horizontalRule":
       return <hr />;
+    case "image":
+      return <RichImage attrs={block.attrs} />;
     case "table":
       return (
         <table>

@@ -249,6 +249,40 @@
 .rich-text hr {
   border-top: 1px solid var(--color-line);
 }
+/* Images in rich text (Phase 11 D17, D22): never wider than the text, at a chosen share of it. */
+.rich-text .rich-image {
+  margin: 0.75rem 0;
+  max-width: 100%;
+}
+.rich-text .rich-image[data-width="25"] {
+  width: 25%;
+}
+.rich-text .rich-image[data-width="50"] {
+  width: 50%;
+}
+.rich-text .rich-image[data-width="75"] {
+  width: 75%;
+}
+.rich-text .rich-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.375rem;
+}
+.rich-text .rich-image.ProseMirror-selectednode img {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.rich-text .rich-image-missing,
+.rich-text .rich-image-hint {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.rich-text .rich-image-missing {
+  border: 1px dashed var(--color-line);
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.75rem;
+}
 .rich-text table {
   display: block;
   max-width: 100%;

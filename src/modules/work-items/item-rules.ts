@@ -310,6 +310,7 @@ export const HISTORY_FIELDS = [
   "parent",
   "link",
   "custom-field",
+  "attachment",
 ] as const;
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
 

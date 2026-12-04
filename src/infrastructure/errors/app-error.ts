@@ -4,6 +4,13 @@ export const ERROR_CODES = {
   forbidden: { status: 403, message: "You can't do this." },
   not_found: { status: 404, message: "Not found or no access." },
   conflict: { status: 409, message: "This was changed elsewhere. Reload and try again." },
+  // Files (Phase 11 D7, D10, D11).
+  too_large: { status: 413, message: "This file is too large." },
+  too_many: { status: 429, message: "Too many uploads at once. Wait for one to finish." },
+  too_many_files: { status: 409, message: "This item has as many attachments as it can hold." },
+  infected: { status: 422, message: "This file was refused, because it may hold a virus." },
+  scanner_unavailable: { status: 503, message: "Files can't be checked for viruses now. Try again later." },
+  storage_unavailable: { status: 503, message: "Files can't be reached now. Try again later." },
   internal_error: { status: 500, message: "Something went wrong." },
 } as const;
 

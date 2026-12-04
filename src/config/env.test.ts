@@ -7,6 +7,7 @@ const valid = {
   DATABASE_URL: "postgresql://user:secret-value@127.0.0.1:5434/auralith_projects",
   APP_BASE_URL: "http://127.0.0.1:3200",
   APP_SECRET: Buffer.alloc(32, 1).toString("base64"),
+  FILE_DIRECTORY: ".local/files",
 };
 
 describe("parseEnv", () => {
@@ -49,6 +50,25 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, MIGRATION_DATABASE_URL: "mysql://x@y/z" })).toThrow("MIGRATION_DATABASE_URL");
     expect(() => parseEnv({ ...valid, TEST_MIGRATION_DATABASE_URL: "x" })).toThrow("TEST_MIGRATION_DATABASE_URL");
     expect(parseEnv({ ...valid, MIGRATION_DATABASE_URL: "" }).MIGRATION_DATABASE_URL).toBeUndefined();
+  });
+
+  it("keeps files on disk by default, outside served folders (Phase 11 D3)", () => {
+    expect(parseEnv(valid)).toMatchObject({ FILE_STORAGE: "disk", CLAMAV_PORT: 3310 });
+    expect(() => parseEnv({ ...valid, FILE_DIRECTORY: undefined })).toThrow("FILE_DIRECTORY");
+    for (const folder of ["public/files", ".next/files", "src", ".", ".."]) {
+      expect(() => parseEnv({ ...valid, FILE_DIRECTORY: folder })).toThrow("FILE_DIRECTORY");
+    }
+  });
+
+  it("needs a bucket and region for S3, and both keys or neither (D4)", () => {
+    const s3 = { ...valid, FILE_STORAGE: "s3", FILE_DIRECTORY: "" };
+    expect(() => parseEnv(s3)).toThrow("S3_BUCKET");
+    expect(() => parseEnv({ ...s3, S3_BUCKET: "b" })).toThrow("S3_REGION");
+    const complete = { ...s3, S3_BUCKET: "b", S3_REGION: "eu-west-1" };
+    expect(parseEnv(complete).FILE_STORAGE).toBe("s3");
+    expect(() => parseEnv({ ...complete, S3_ACCESS_KEY_ID: "id" })).toThrow("S3_SECRET_ACCESS_KEY");
+    expect(() => parseEnv({ ...complete, S3_ENDPOINT: "ftp://x" })).toThrow("S3_ENDPOINT");
+    expect(() => parseEnv({ ...valid, FILE_STORAGE: "ftp" })).toThrow("FILE_STORAGE");
   });
 
   it("never puts values in the error", () => {

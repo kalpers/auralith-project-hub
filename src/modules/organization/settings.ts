@@ -7,6 +7,7 @@ import { updateVersioned } from "@/infrastructure/transactions/update-versioned"
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { requestEmail } from "@/modules/auth/account-events";
+import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
 import { requirePermission, type Actor } from "@/modules/permissions/authorize";
 
 import { countPeopleWithoutTwoStep } from "./users";
@@ -18,6 +19,7 @@ export async function getSettings(database: Database, actor: Actor | null) {
       .select({
         name: organizations.name,
         requireTwoStep: organizations.requireTwoStep,
+        maxUploadMegabytes: organizations.maxUploadMegabytes,
         version: organizations.version,
       })
       .from(organizations)
@@ -33,8 +35,21 @@ export async function getSettings(database: Database, actor: Actor | null) {
 export async function updateSettings(
   database: Database,
   actor: Actor | null,
-  input: { name: string; requireTwoStep: boolean; expectedVersion: number },
+  input: {
+    name: string;
+    requireTwoStep: boolean;
+    /** The largest upload, 1 to 500 MB (10.2, Phase 11 D7). Left out, unchanged. */
+    maxUploadMegabytes?: number;
+    expectedVersion: number;
+  },
 ): Promise<void> {
+  const megabytes = input.maxUploadMegabytes;
+  if (
+    megabytes !== undefined &&
+    !(Number.isInteger(megabytes) && megabytes >= MIN_UPLOAD_MEGABYTES && megabytes <= MAX_UPLOAD_MEGABYTES)
+  ) {
+    throw new AppError("validation_failed");
+  }
   await withTransaction(database, async (tx) => {
     const user = await requirePermission(tx, actor, "organization.manage-settings");
     const [current] = await tx
@@ -48,8 +63,22 @@ export async function updateSettings(
       tx,
       organizations,
       { id: user.organizationId, expectedVersion: input.expectedVersion },
-      { name: input.name, requireTwoStep: input.requireTwoStep },
+      {
+        name: input.name,
+        requireTwoStep: input.requireTwoStep,
+        ...(megabytes !== undefined && { maxUploadMegabytes: megabytes }),
+      },
     );
+    if (megabytes !== undefined && megabytes !== current.maxUploadMegabytes) {
+      await writeAuditEvent(tx, {
+        organizationId: user.organizationId,
+        event: "organization.upload-limit-changed",
+        actor: { type: "user", userId: user.id },
+        target: { type: "organization", id: user.organizationId },
+        details: { from: current.maxUploadMegabytes, to: megabytes },
+        requestId: actor!.requestId,
+      });
+    }
 
     const changes = [
       input.name !== current.name && ("organization.name-changed" as const),

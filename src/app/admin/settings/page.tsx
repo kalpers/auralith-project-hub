@@ -4,7 +4,8 @@ import { sendTestEmailAction, updateSettingsAction } from "@/app/admin/actions";
 import { ActionForm } from "@/components/action-form";
 import { Checkbox, Field, Notice, Section } from "@/components/fields";
 import { Page } from "@/components/signed-in-page";
-import { isEmailEnabled } from "@/config/runtime";
+import { isEmailEnabled, isScanningEnabled } from "@/config/runtime";
+import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadSettingsPage } from "@/http/page-data";
 
@@ -28,7 +29,30 @@ export default async function SettingsPage() {
         <p className="text-sm text-muted">
           {settings.peopleWithoutTwoStep} active users don&apos;t have it set up.
         </p>
+        <Field
+          label="Largest file people can attach (MB)"
+          name="maxUploadMegabytes"
+          type="number"
+          inputMode="numeric"
+          min={MIN_UPLOAD_MEGABYTES}
+          max={MAX_UPLOAD_MEGABYTES}
+          step={1}
+          required
+          defaultValue={settings.maxUploadMegabytes}
+          hint={`From ${MIN_UPLOAD_MEGABYTES} to ${MAX_UPLOAD_MEGABYTES} MB.`}
+        />
       </ActionForm>
+      <Section title="Files">
+        {isScanningEnabled() ? (
+          <Notice kind="info">
+            Uploads are scanned for viruses. While the scanner can&apos;t be reached, uploads are refused.
+          </Notice>
+        ) : (
+          <Notice kind="warning">
+            Virus scanning is off. Set CLAMAV_HOST in the server&apos;s configuration to scan every upload.
+          </Notice>
+        )}
+      </Section>
       <Section title="Email">
         {isEmailEnabled() ? (
           <ActionForm action={sendTestEmailAction} submit="Send me a test email" />

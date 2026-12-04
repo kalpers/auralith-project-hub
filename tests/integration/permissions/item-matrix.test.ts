@@ -9,6 +9,8 @@ import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
 import * as fieldValuesModule from "@/modules/fields/field-values";
 import * as fieldsModule from "@/modules/fields/fields";
+import * as attachmentsModule from "@/modules/files/attachments";
+import * as downloadsModule from "@/modules/files/downloads";
 import * as projectFieldsModule from "@/modules/fields/project-fields";
 import { openLiveTopic } from "@/modules/live-updates/live-hub";
 import type { Actor } from "@/modules/permissions/authorize";
@@ -27,6 +29,7 @@ import * as planItemsModule from "@/workflows/plan-items";
 import * as transitionModule from "@/workflows/transition-item";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
+import { attachmentRow, parts, testDisk } from "../../helpers/files";
 import { createTestItem } from "../../helpers/items";
 import { createGroupRow, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
 import { planInto, startTestSprint } from "../../helpers/sprints";
@@ -101,6 +104,29 @@ let epicId: string;
 let epicNumber: number;
 let openChildId: string;
 let restrictedChildId: string;
+let attachmentId: string;
+let restrictedAttachmentId: string;
+let pendingId: string;
+
+/** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
+const files = { storage: testDisk(), scanner: undefined };
+const tooLarge = (target: attachmentsModule.UploadTarget) => (actor: Actor | null) =>
+  attachmentsModule.uploadAttachment(db(), files, actor, {
+    target,
+    name: "a.txt",
+    unnamed: false,
+    declaredSize: Number.MAX_SAFE_INTEGER,
+    body: parts("a"),
+  });
+const headOf = (id: string) => (actor: Actor | null) =>
+  downloadsModule.downloadAttachment(db(), files.storage, actor, {
+    attachmentId: id,
+    download: false,
+    method: "HEAD",
+    headers: new Headers(),
+  });
+/** A fresh attachment from the setter, so an allowed removal leaves the others alone. */
+const freshAttachment = (on: string | null) => attachmentRow({ id: setterId, organizationId }, on);
 
 const SIGNED_IN: Who[] = who.slice(5) as Who[];
 const BROWSERS: Who[] = [
@@ -132,6 +158,10 @@ const administer: Rule = { allowed: ADMINISTRATORS, refusal: "not_found", visibl
 const sprintManagers: Rule = administer;
 const typeManagers: Rule = { allowed: ["organization admin"], refusal: "forbidden" };
 const restricted: Rule = { allowed: IN_RESTRICTION, refusal: "not_found" };
+/** Their own with "attach files", any with "delete items" (Phase 11 D12). The setter uploaded them. */
+const attachmentRemovers: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"], refusal: "not_found", visible: BROWSERS };
+/** A pending upload is its uploader's alone (Phase 11 D18). */
+const uploaderOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found" };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
 
@@ -514,6 +544,25 @@ const operations: Record<string, Operation> = {
     rule: members,
     run: (actor) => fieldValuesModule.findFieldPeople(db(), actor, { projectId, itemId, query: "te" }),
   },
+  // Phase 11: attachments.
+  uploadAttachment: { rule: members, run: (actor) => tooLarge({ itemId })(actor) },
+  "uploadAttachment for a create form": { rule: members, run: (actor) => tooLarge({ projectId })(actor) },
+  removeAttachment: {
+    rule: attachmentRemovers,
+    run: async (actor) => attachmentsModule.removeAttachment(db(), actor, { attachmentId: await freshAttachment(itemId) }),
+  },
+  discardPendingAttachment: {
+    rule: uploaderOnly,
+    run: async (actor) =>
+      attachmentsModule.discardPendingAttachment(db(), actor, { attachmentId: await freshAttachment(null) }),
+  },
+  openAttachment: { rule: browse, run: (actor) => attachmentsModule.openAttachment(db(), actor, attachmentId) },
+  "openAttachment of a pending upload": {
+    rule: uploaderOnly,
+    run: (actor) => attachmentsModule.openAttachment(db(), actor, pendingId),
+  },
+  downloadAttachment: { rule: browse, run: (actor) => headOf(attachmentId)(actor) },
+  "downloadAttachment of a pending upload": { rule: uploaderOnly, run: (actor) => headOf(pendingId)(actor) },
 };
 
 /** The live stream (D17) is an operation too. */
@@ -625,6 +674,18 @@ const restrictedOperations: Record<string, Operation> = {
   },
   transitionItem: { rule: restricted, run: (actor) => staleMove(restrictedId)(actor) },
   moveCard: { rule: restricted, run: (actor) => staleDrop(restrictedId)(actor) },
+  uploadAttachment: { rule: restricted, run: (actor) => tooLarge({ itemId: restrictedId })(actor) },
+  openAttachment: {
+    rule: restricted,
+    run: (actor) => attachmentsModule.openAttachment(db(), actor, restrictedAttachmentId),
+  },
+  downloadAttachment: { rule: restricted, run: (actor) => headOf(restrictedAttachmentId)(actor) },
+  removeAttachment: {
+    // The grantee sees it but neither uploaded it nor may delete items.
+    rule: { allowed: ["owning SBU member"], refusal: "not_found", visible: IN_RESTRICTION },
+    run: async (actor) =>
+      attachmentsModule.removeAttachment(db(), actor, { attachmentId: await freshAttachment(restrictedId) }),
+  },
   planItems: {
     rule: restricted,
     run: (actor) =>
@@ -746,6 +807,11 @@ beforeAll(async () => {
     await createTestItem(owningMember.actor, projectId, { itemTypeId: typeId, parentId: epicId, restriction: members })
   ).itemId;
 
+  // Attachments by the setter on the open and the restricted item, and a pending one (Phase 11).
+  attachmentId = await attachmentRow(owningMember.user, itemId);
+  restrictedAttachmentId = await attachmentRow(owningMember.user, restrictedId);
+  pendingId = await attachmentRow(owningMember.user, null);
+
   // A planned sprint, and a running one holding the three items, so the Scrum board shows them
   // (Phase 8 D16). Items made later stay in the backlog.
   plannedSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
@@ -775,7 +841,8 @@ beforeAll(async () => {
   actors["direct viewer"] = viewer.actor;
   actors["direct administrator"] = directAdmin.actor;
   await setRequireTwoStep(true);
-});
+  // A large setup, which passes 10 seconds on a busy machine.
+}, 60_000);
 afterAll(() => setRequireTwoStep(false));
 
 // Helpers for other commands inside a transaction, never called with a request's actor.
@@ -823,6 +890,16 @@ const notProtected = [
   "createFormFields",
   "cardFieldValues",
   "historyNames",
+  // Phase 11: called by reads and commands that have already checked access, or by the worker.
+  "listItemAttachments",
+  "mayRemoveAttachment",
+  "maxUploadMegabytes",
+  "attachPendingUploads",
+  "settleImages",
+  "settleItemImages",
+  "imageIdsIn",
+  "attachmentNames",
+  "removeLeftoverUploads",
 ];
 
 it("covers every exported operation", () => {
@@ -844,6 +921,8 @@ it("covers every exported operation", () => {
     fieldsModule,
     fieldValuesModule,
     projectFieldsModule,
+    attachmentsModule,
+    downloadsModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1022,6 +1101,19 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
       fieldValuesModule.findFieldPeople(db(), actor, { projectId, itemId: id, query: "te" }),
     "getItem: an epic's restricted child": (actor, id) =>
       itemsModule.getItem(db(), actor, { id: id === restrictedId ? restrictedChildId : id }),
+    // Phase 11: the restricted item's attachment against one that doesn't exist.
+    uploadAttachment: (actor, id) => tooLarge({ itemId: id })(actor),
+    openAttachment: (actor, id) =>
+      attachmentsModule.openAttachment(db(), actor, id === restrictedId ? restrictedAttachmentId : id),
+    downloadAttachment: (actor, id) => headOf(id === restrictedId ? restrictedAttachmentId : id)(actor),
+    removeAttachment: (actor, id) =>
+      attachmentsModule.removeAttachment(db(), actor, {
+        attachmentId: id === restrictedId ? restrictedAttachmentId : id,
+      }),
+    "openAttachment: someone's pending upload": (actor, id) =>
+      attachmentsModule.openAttachment(db(), actor, id === restrictedId ? pendingId : id),
+    "discardPendingAttachment: someone's": (actor, id) =>
+      attachmentsModule.discardPendingAttachment(db(), actor, { attachmentId: id === restrictedId ? pendingId : id }),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(

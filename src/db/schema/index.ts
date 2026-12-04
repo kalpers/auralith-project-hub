@@ -4,6 +4,7 @@ export * from "./audit-events";
 export * from "./background-jobs";
 export * from "./boards";
 export * from "./fields";
+export * from "./files";
 export * from "./groups";
 export * from "./idempotency-keys";
 export * from "./organization-role-assignments";

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { getEnv } from "./env";
 
 /** Auth.js reads its own address from NEXTAUTH_URL. It must match APP_BASE_URL. */
@@ -39,4 +41,47 @@ export function getEmailSettings(): EmailSettings | undefined {
 
 export function isEmailEnabled(): boolean {
   return getEmailSettings() !== undefined;
+}
+
+export type FileStorageSettings =
+  | { type: "disk"; directory: string }
+  | {
+      type: "s3";
+      bucket: string;
+      region: string;
+      endpoint?: string;
+      credentials?: { accessKeyId: string; secretAccessKey: string };
+    };
+
+/** Where uploaded files are kept (Phase 11 D1 to D4). Without keys, S3 uses the machine's role. */
+export function getFileStorageSettings(): FileStorageSettings {
+  const env = getEnv();
+  if (env.FILE_STORAGE === "disk") {
+    return { type: "disk", directory: path.resolve(/*turbopackIgnore: true*/ env.FILE_DIRECTORY!) };
+  }
+  return {
+    type: "s3",
+    bucket: env.S3_BUCKET!,
+    region: env.S3_REGION!,
+    endpoint: env.S3_ENDPOINT,
+    credentials:
+      env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
+        ? { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY }
+        : undefined,
+  };
+}
+
+/** Undefined when uploads aren't scanned (D10). */
+export function getScannerSettings(): { host: string; port: number } | undefined {
+  const { CLAMAV_HOST: host, CLAMAV_PORT: port } = getEnv();
+  return host ? { host, port } : undefined;
+}
+
+export function isScanningEnabled(): boolean {
+  return getScannerSettings() !== undefined;
+}
+
+/** Tests only: the local S3 gateway (D5). */
+export function getTestS3Endpoint(): string {
+  return getEnv().TEST_S3_ENDPOINT;
 }

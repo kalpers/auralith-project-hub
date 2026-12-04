@@ -1,12 +1,22 @@
 /**
- * Rich text, schema version 1 (2.4, Phase 5 C3, D11, D12): what descriptions may hold. Adapted from
- * the Knowledge Hub's content validator, without its macros, panels, media, embeds or diagrams.
- * Every save is parsed here on the server. Parsing returns a normalized copy holding only what the
- * schema allows; anything else is refused. Never changed once content is stored with it: a new
- * version gets its own parser, and older versions stay readable (`README.md` 4).
+ * Rich text, schema version 2 (2.4, Phase 5 C3, D11, D12; Phase 11 D17): what descriptions and long
+ * text fields may hold. Adapted from the Knowledge Hub's content validator, without its macros,
+ * panels, media, embeds or diagrams. Every save is parsed here on the server. Parsing returns a
+ * normalized copy holding only what the schema allows; anything else is refused.
+ *
+ * Version 2 is version 1 plus images, each showing an attachment of the same item. Version 1 content
+ * is a subset of it and is read as stored; nothing stored is ever rewritten (`README.md` 4). A later
+ * version that isn't a superset gets its own parser.
  */
 
-export const CONTENT_SCHEMA = 1;
+export const CONTENT_SCHEMA = 2;
+/** Every schema version this code reads. */
+export const READABLE_SCHEMAS = [1, 2] as const;
+export const MAX_IMAGES = 100;
+export const MAX_ALT_TEXT = 500;
+/** An image's width, as a share of the text's width (D17). */
+export const IMAGE_WIDTHS = [25, 50, 75, 100] as const;
+export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 export const MAX_CONTENT_BYTES = 256 * 1024;
 const MAX_DEPTH = 50;
 export const MAX_TABLE_ROWS = 100;
@@ -67,7 +77,11 @@ export type Block =
   | { type: "taskList"; content: TaskItem[] }
   | { type: "codeBlock"; attrs: { language: CodeLanguage | null }; content?: PlainText[] }
   | { type: "horizontalRule" }
-  | { type: "table"; content: { type: "tableRow"; content: Cell[] }[] };
+  | { type: "table"; content: { type: "tableRow"; content: Cell[] }[] }
+  | { type: "image"; attrs: ImageAttrs };
+
+/** Schema version 2 (Phase 11 D17): an attachment of the same item, checked when saved. */
+export type ImageAttrs = { attachmentId: string; alt: string | null; width: ImageWidth | null };
 
 export type ListItem = { type: "listItem"; content: Block[] };
 export type TaskItem = { type: "taskItem"; attrs: { checked: boolean }; content: Block[] };
@@ -133,6 +147,30 @@ export function safeHref(value: unknown): string | null {
 
 class Parser {
   mentions = 0;
+  images = 0;
+
+  image(node: Node): Block {
+    onlyKeys(node, ["type", "attrs"], "image");
+    const attrs = attrsOf(node, ["attachmentId", "alt", "width"], "image");
+    if (typeof attrs.attachmentId !== "string" || !UUID.test(attrs.attachmentId)) fail("image: attachment");
+    const alt = attrs.alt ?? null;
+    if (alt !== null && (typeof alt !== "string" || [...alt].length > MAX_ALT_TEXT || alt.includes("\u0000"))) {
+      fail("image: alt");
+    }
+    const width = attrs.width ?? null;
+    if (width !== null && !IMAGE_WIDTHS.includes(width as ImageWidth)) fail("image: width");
+    this.images += 1;
+    if (this.images > MAX_IMAGES) fail("too many images");
+    const text = typeof alt === "string" ? alt.trim() : "";
+    return {
+      type: "image",
+      attrs: {
+        attachmentId: attrs.attachmentId.toLowerCase(),
+        alt: text === "" ? null : text,
+        width: width as ImageWidth | null,
+      },
+    };
+  }
 
   marks(value: unknown, where: string): Mark[] | undefined {
     if (value === undefined) return undefined;
@@ -338,6 +376,8 @@ class Parser {
         return { type: "horizontalRule" };
       case "table":
         return this.table(node, depth);
+      case "image":
+        return this.image(node);
       default:
         return fail(`${where}: unknown block ${String(node.type)}`);
     }
@@ -346,7 +386,7 @@ class Parser {
 
 /**
  * The stored form of a description, or null when it holds nothing. Throws ContentError for anything
- * outside schema version 1 or over the limits.
+ * outside schema version 2 or over the limits.
  */
 export function parseRichText(input: unknown): RichText | null {
   let size: number;
@@ -366,7 +406,7 @@ export function parseRichText(input: unknown): RichText | null {
 /** Reads stored content of any schema version this code knows (`README.md` 4). */
 export function readRichText(schema: number | null, value: unknown): RichText | null {
   if (schema === null || value === null) return null;
-  if (schema === 1) return value as RichText;
+  if ((READABLE_SCHEMAS as readonly number[]).includes(schema)) return value as RichText;
   throw new ContentError(`unknown schema ${schema}`);
 }
 

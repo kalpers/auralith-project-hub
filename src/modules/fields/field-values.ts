@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
+import { settleImages } from "@/modules/files/attachments";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import type { Actor } from "@/modules/permissions/authorize";
 import { holdsOnItem, requireItemPermission } from "@/modules/permissions/item-access";
@@ -216,6 +217,8 @@ export async function writeNewItemFields(
   tx: Transaction,
   item: { id: string; organizationId: string; projectId: string; itemTypeId: string },
   input: Readonly<Record<string, unknown>>,
+  /** Points long text's images at the new item's attachments (Phase 11 D17, D18). */
+  settle: (doc: RichText | null) => Promise<RichText | null>,
 ): Promise<void> {
   const fields = await activeFields(tx, item.projectId, item.itemTypeId);
   const byId = new Map(fields.map((field) => [field.id, field]));
@@ -223,8 +226,9 @@ export async function writeNewItemFields(
   for (const [fieldId, raw] of Object.entries(input)) {
     const field = byId.get(fieldId);
     if (!field) throw new AppError("validation_failed");
-    const value = parseFieldValue(field.type, raw);
+    let value = parseFieldValue(field.type, raw);
     if (value === undefined) throw new AppError("validation_failed");
+    if (field.type === "long-text") value = await settle(value as RichText | null);
     values[fieldId] = value;
   }
   if (missingRequired(fields, values).length > 0) throw new AppError("validation_failed");
@@ -322,7 +326,10 @@ export async function createFormFields(tx: Transaction, projectId: string, itemT
   return byType;
 }
 
-export type FieldValueSaveResult = { outcome: "saved" } | { outcome: "conflict"; current: FieldValue };
+/** `imagesLeftOut`: images of items the person can't see, left out of long text (Phase 11 D17). */
+export type FieldValueSaveResult =
+  | { outcome: "saved"; imagesLeftOut?: number }
+  | { outcome: "conflict"; current: FieldValue };
 
 /**
  * Saves one custom field of an item (D9): `items.edit` on the item, the field active on its type,
@@ -335,17 +342,28 @@ export async function setItemFieldValue(
   input: { itemId: string; fieldId: string; shown: unknown; value: unknown },
 ): Promise<FieldValueSaveResult> {
   return withTransaction(database, async (tx) => {
-    const { user, item, project } = await requireItemPermission(tx, actor, { id: input.itemId }, "items.edit", {
-      lock: true,
-    });
+    const { user, item, project, permissions } = await requireItemPermission(
+      tx,
+      actor,
+      { id: input.itemId },
+      "items.edit",
+      { lock: true },
+    );
     const field = (await activeFields(tx, project.id, item.itemTypeId)).find((f) => f.id === input.fieldId);
     if (!field) throw new AppError("validation_failed");
     const current = (await readFieldValues(tx, [item.id], [field.id])).get(item.id)?.[field.id] ?? null;
     if (!sameValue(field.type, input.shown, current)) return { outcome: "conflict", current };
-    const next = parseFieldValue(field.type, input.value);
+    let next = parseFieldValue(field.type, input.value);
     if (next === undefined) throw new AppError("validation_failed");
+    let imagesLeftOut = 0;
+    if (field.type === "long-text") {
+      const settled = await settleImages(tx, { item, userId: user.id, permissions }, next as RichText | null);
+      next = settled.doc;
+      imagesLeftOut = settled.leftOut;
+    }
+    const saved = { outcome: "saved" as const, ...(imagesLeftOut > 0 && { imagesLeftOut }) };
     if (next === null && field.required && field.type !== "checkbox") throw new AppError("validation_failed");
-    if (sameValue(field.type, next, current)) return { outcome: "saved" };
+    if (sameValue(field.type, next, current)) return saved;
     await checkReferences(tx, field, next, current, { itemId: item.id });
     await writeFieldValue(tx, item, field, next);
     await tx
@@ -356,7 +374,7 @@ export async function setItemFieldValue(
       { field: "custom-field", from: { fieldId: field.id, value: current }, to: { fieldId: field.id, value: next } },
     ]);
     await announceItemChange(tx, { projectId: project.id, itemId: item.id, parentId: item.parentId, change: "updated" });
-    return { outcome: "saved" };
+    return saved;
   });
 }
 

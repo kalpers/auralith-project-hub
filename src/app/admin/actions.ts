@@ -7,6 +7,7 @@ import { isEmailEnabled } from "@/config/runtime";
 import { getDatabase, type Database } from "@/db";
 import type { ActionState } from "@/http/action-state";
 import { runAction, text } from "@/http/run-action";
+import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
 import { sendTestEmail, updateSettings } from "@/modules/organization/settings";
 import { emailInput, nameInput } from "@/modules/organization/user-input";
 import {
@@ -140,6 +141,12 @@ export async function updateSettingsAction(_previous: ActionState, form: FormDat
       await updateSettings(getDatabase(), actor, {
         name: nameInput.parse(text(form, "name")),
         requireTwoStep: text(form, "requireTwoStep") === "on",
+        maxUploadMegabytes: z.coerce
+          .number()
+          .int()
+          .min(MIN_UPLOAD_MEGABYTES)
+          .max(MAX_UPLOAD_MEGABYTES)
+          .parse(text(form, "maxUploadMegabytes")),
         expectedVersion: version.parse(text(form, "version")),
       });
       refresh();

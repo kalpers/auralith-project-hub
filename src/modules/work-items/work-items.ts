@@ -38,6 +38,15 @@ import {
 import { lockRanks, rankForNewItem } from "@/modules/boards/item-ranks";
 import { lockSprintForPlanning, plannableSprints } from "@/modules/sprints/sprints";
 import { announceItemChange } from "@/modules/live-updates/live-events";
+import {
+  attachmentNames,
+  attachPendingUploads,
+  listItemAttachments,
+  maxUploadMegabytes,
+  mayRemoveAttachment,
+  settleImages,
+  settleItemImages,
+} from "@/modules/files/attachments";
 import { createFormFields, historyNames, itemFieldsView, writeNewItemFields } from "@/modules/fields/field-values";
 import type { FieldValue } from "@/modules/fields/field-rules";
 import {
@@ -246,6 +255,9 @@ export async function getCreateItemOptions(
       mayAssign: permissions.has("items.assign"),
       // Subtasks follow their parent's restriction (D21).
       mayRestrict: permissions.has("items.edit") && !subtask,
+      // Files and pasted images, uploaded before the item exists (Phase 11 D18).
+      mayAttach: permissions.has("items.attach"),
+      maxUploadMegabytes: await maxUploadMegabytes(tx, project.organizationId),
     };
   });
 }
@@ -270,6 +282,8 @@ export type CreateItemInput = {
   fields?: Record<string, unknown>;
   /** A planned or active sprint to start in, from the backlog (Phase 8 D13). Needs "edit items". */
   sprintId?: string | null;
+  /** The creator's pending uploads from the create form, attached to the new item (Phase 11 D18). */
+  attachmentIds?: string[];
   requestKey: string;
 };
 
@@ -341,6 +355,9 @@ export async function createItem(
         if (input.assigneeUserId && !may.has("items.assign")) throw new AppError("forbidden");
         if (input.restriction && !may.has("items.edit")) throw new AppError("forbidden");
         if (sprintId && !may.has("items.edit")) throw new AppError("forbidden");
+        if ((input.attachmentIds?.length ?? 0) > 0 && !may.has("items.attach")) {
+          throw new AppError("forbidden");
+        }
         // A subtask's item or a new item's epic: one the person can view (Phase 9 D3). With "create
         // items" on the project, that is "create items" on a subtask's parent, as before.
         if (input.parentId) {
@@ -437,8 +454,23 @@ export async function createItem(
           const members = await checkRestrictionMembers(tx, project, user.id, input.restriction);
           await writeRestriction(tx, item, user.id, members);
         }
+        // Images show only this item's attachments (Phase 11 D17, D18), after the restriction, so
+        // copying another item's image is decided by who can see this one.
+        const created = item;
+        const settle = async <T extends RichText | null>(doc: T) =>
+          (await settleItemImages(tx, created, user.id, doc)).doc;
+        if (description) {
+          const settled = await settle(description);
+          if (settled !== description) {
+            await tx
+              .update(workItems)
+              .set({ description: settled, descriptionSchema: settled ? CONTENT_SCHEMA : null })
+              .where(eq(workItems.id, item.id));
+          }
+        }
         // After the restriction, so people chosen in fields must be able to see the item (Phase 10 D8).
-        await writeNewItemFields(tx, item, input.fields ?? {});
+        await writeNewItemFields(tx, item, input.fields ?? {}, settle);
+        await attachPendingUploads(tx, item, user.id, input.attachmentIds ?? []);
         // After the restriction, so the assignee must be able to see the item (D6).
         if (input.assigneeUserId) {
           await assertAssignable(tx, item.id, input.assigneeUserId);
@@ -671,6 +703,12 @@ export async function getItem(
       types: mayEdit ? await enabledTypes(tx, project.id, level) : [],
       priorities: mayEdit ? await priorityList(tx, project.organizationId) : [],
       accessRequests: answersRequests ? await openRequests(tx, item.id) : [],
+      // Phase 11 D12, D16: everyone who can view the item sees its attachments.
+      attachments: (await listItemAttachments(tx, item.id)).map((attachment) => ({
+        ...attachment,
+        mayRemove: mayRemoveAttachment(permissions, user.id, attachment.uploadedBy.id),
+      })),
+      maxUploadMegabytes: await maxUploadMegabytes(tx, item.organizationId),
     };
   });
 }
@@ -901,9 +939,15 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
           return stored as HistoryValue;
       }
     };
+    // Attachments by name, "(removed)" once removed (Phase 11 D15).
+    const files = await attachmentNames(tx, item.id, idsOf("attachment"));
     const show = (field: string, value: unknown): HistoryValue => {
       if (field === "custom-field") return showCustom(value);
       if (value === null || value === undefined) return null;
+      if (field === "attachment") {
+        const file = files[value as string];
+        return file ? `${file.name}${file.removed ? " (removed)" : ""}` : "";
+      }
       if (field === "parent") return shownItems.get(value as string)?.key ?? "";
       if (field === "link") {
         const link = value as LinkHistoryValue;
@@ -978,7 +1022,10 @@ async function currentValue(tx: Transaction, item: ItemRow, field: EditableField
   }
 }
 
-export type FieldSaveResult = { outcome: "saved" } | { outcome: "conflict"; current: unknown };
+/** `imagesLeftOut`: images of items the person can't see, left out of saved text (Phase 11 D17). */
+export type FieldSaveResult =
+  | { outcome: "saved"; imagesLeftOut?: number }
+  | { outcome: "conflict"; current: unknown };
 
 /**
  * Saves one field. The browser sends the value it last showed; if someone else has changed the
@@ -991,7 +1038,7 @@ export async function updateItemField(
   input: { itemId: string; field: EditableField; shown: unknown; value: unknown },
 ): Promise<FieldSaveResult> {
   return withTransaction(database, async (tx) => {
-    const { user, item, project, level } = await requireItemPermission(
+    const { user, item, project, level, permissions } = await requireItemPermission(
       tx,
       actor,
       { id: input.itemId },
@@ -1007,6 +1054,7 @@ export async function updateItemField(
     const value = input.value;
     const changes: Partial<typeof workItems.$inferInsert> = {};
     let next: unknown;
+    let imagesLeftOut = 0;
     switch (input.field) {
       case "summary": {
         next = typeof value === "string" ? normalizeSummary(value) : null;
@@ -1015,7 +1063,10 @@ export async function updateItemField(
         break;
       }
       case "description": {
-        next = parseDescription(value);
+        // Images show only this item's attachments (Phase 11 D17).
+        const settled = await settleImages(tx, { item, userId: user.id, permissions }, parseDescription(value));
+        next = settled.doc;
+        imagesLeftOut = settled.leftOut;
         changes.description = next;
         changes.descriptionSchema = next ? CONTENT_SCHEMA : null;
         break;
@@ -1071,7 +1122,7 @@ export async function updateItemField(
       }
     }
     if (sameFieldValue(input.field, next, current) && input.field !== "labels") {
-      return { outcome: "saved" };
+      return { outcome: "saved", ...(imagesLeftOut > 0 && { imagesLeftOut }) };
     }
     if (input.field === "labels") {
       // A change of case alone is still a change people may want.
@@ -1090,7 +1141,7 @@ export async function updateItemField(
       parentId: item.parentId,
       change: "updated",
     });
-    return { outcome: "saved" };
+    return { outcome: "saved", ...(imagesLeftOut > 0 && { imagesLeftOut }) };
   });
 }
 

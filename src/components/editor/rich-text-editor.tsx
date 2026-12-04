@@ -6,6 +6,7 @@ import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion
 import {
   Bold,
   Code,
+  Image as ImageIcon,
   Italic,
   Link as LinkIcon,
   List,
@@ -21,10 +22,29 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 
 import { findProjectPeopleAction } from "@/app/items/actions";
-import { safeHref, type RichText } from "@/modules/work-items/content";
+import { previewOf } from "@/modules/files/file-rules";
+import {
+  IMAGE_WIDTHS,
+  MAX_ALT_TEXT,
+  safeHref,
+  type ImageWidth,
+  type RichText,
+} from "@/modules/work-items/content";
 
 import { inputClass } from "../fields";
+import { sendFile, type UploadedAttachment, type UploadPlace } from "../files/upload-request";
 import { editorExtensions } from "./extensions";
+
+/** Where pasted, dropped and chosen images go (Phase 11 D16, D18). Without it, images can't be added. */
+export type ImageUploads = {
+  place: UploadPlace;
+  maxMegabytes: number;
+  /** Told about each upload, as the create form keeps them. */
+  onUploaded?: (attachment: UploadedAttachment) => void;
+};
+
+/** Images only; a browser's name for the kind is a hint here, and the server decides (D9). */
+const isImageFile = (file: File) => /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type);
 
 type Person = { id: string; name: string };
 type MentionState = {
@@ -61,16 +81,20 @@ export function RichTextEditor({
   projectId,
   label,
   onChange,
+  uploads,
 }: {
   initial: RichText | null;
   names: Record<string, string>;
   projectId: string;
   label: string;
   onChange: (doc: JSONContent) => void;
+  uploads?: ImageUploads;
 }) {
   const [mention, setMention] = useState<MentionState | null>(null);
   const mentionRef = useRef<MentionState | null>(null);
   const onChangeRef = useRef(onChange);
+  const [imageStatus, setImageStatus] = useState<{ kind: "status" | "alert"; text: string } | null>(null);
+  const addImagesRef = useRef<(files: File[], at?: number) => boolean>(() => false);
   useEffect(() => {
     mentionRef.current = mention;
     onChangeRef.current = onChange;
@@ -124,13 +148,78 @@ export function RichTextEditor({
         "aria-multiline": "true",
         "aria-label": label,
       },
+      // Pasted or dropped image files are uploaded, then placed where they were put (D16).
+      handlePaste: (_view, event) => {
+        const files = [...(event.clipboardData?.files ?? [])];
+        return files.length > 0 && addImagesRef.current(files);
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        const files = [...(event.dataTransfer?.files ?? [])];
+        if (moved || files.length === 0) return false;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        if (!addImagesRef.current(files, at)) return false;
+        event.preventDefault();
+        return true;
+      },
     },
-    onUpdate: ({ editor: current }) => onChangeRef.current(current.getJSON()),
+    // Plain JSON: an image's attributes changed in the editor aren't plain objects, and server
+    // actions would send them as references the server can't read (Phase 11).
+    onUpdate: ({ editor: current }) => onChangeRef.current(JSON.parse(JSON.stringify(current.getJSON()))),
+  });
+
+  /** Says whether it took the files. Progress shows only to this person (D16). */
+  const addImages = (files: File[], at?: number): boolean => {
+    if (!editor) return false;
+    if (!uploads) {
+      setImageStatus({ kind: "alert", text: "You can't add images here." });
+      return true;
+    }
+    const images = files.filter(isImageFile);
+    if (images.length === 0) {
+      setImageStatus({ kind: "alert", text: "Only images go in the text. Attach other files to the item." });
+      return true;
+    }
+    void (async () => {
+      let place = at;
+      const failures: string[] = [];
+      for (const file of images) {
+        try {
+          const attachment = await sendFile({
+            place: uploads.place,
+            file,
+            maxMegabytes: uploads.maxMegabytes,
+            onProgress: (percent) => setImageStatus({ kind: "status", text: `Sending image, ${percent}%` }),
+          });
+          uploads.onUploaded?.(attachment);
+          if (editor.isDestroyed) return;
+          if (previewOf(attachment.kind) !== "image") {
+            failures.push(`${file.name || "Image"}: it isn't an image this app shows, so it was attached instead.`);
+            continue;
+          }
+          const node = { type: "image", attrs: { attachmentId: attachment.id, alt: null, width: null } };
+          const target = place ?? editor.state.selection.to;
+          editor.chain().focus().insertContentAt(Math.min(target, editor.state.doc.content.size), node).run();
+          place = undefined;
+        } catch (error) {
+          failures.push(`${file.name || "Image"}: ${error instanceof Error ? error.message : "Not sent."}`);
+        }
+      }
+      setImageStatus(
+        failures.length > 0
+          ? { kind: "alert", text: failures.join(" ") }
+          : { kind: "status", text: images.length === 1 ? "Image added." : `${images.length} images added.` },
+      );
+    })();
+    return true;
+  };
+  useEffect(() => {
+    addImagesRef.current = addImages;
   });
 
   return (
     <div className="rounded-md border border-control bg-canvas">
-      {editor && <Toolbar editor={editor} />}
+      {editor && <Toolbar editor={editor} onImages={uploads ? (files) => addImages(files) : undefined} />}
+      {editor && <ImageControls editor={editor} />}
       <div className="relative">
         <EditorContent editor={editor} />
         {mention && mention.items.length > 0 && (
@@ -159,6 +248,62 @@ export function RichTextEditor({
           </ul>
         )}
       </div>
+      <div aria-live="polite" className="px-3">
+        {imageStatus && (
+          <p role={imageStatus.kind} className={`py-1 text-sm ${imageStatus.kind === "alert" ? "text-danger" : "text-muted"}`}>
+            {imageStatus.text}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Alt text and width for the selected image (Phase 11 D17). The editor asks for alt text, never requires it. */
+function ImageControls({ editor }: { editor: Editor }) {
+  const image = useEditorState({
+    editor,
+    selector: ({ editor: current }) =>
+      current.isActive("image")
+        ? {
+            alt: String(current.getAttributes("image").alt ?? ""),
+            width: (current.getAttributes("image").width ?? null) as ImageWidth | null,
+          }
+        : null,
+  });
+  const altId = useId();
+  const widthId = useId();
+  if (!image) return null;
+  const set = (attrs: Record<string, unknown>) => editor.chain().updateAttributes("image", attrs).run();
+  return (
+    <div className="flex flex-wrap items-end gap-3 border-b border-line px-2 py-2" role="group" aria-label="Image">
+      <label htmlFor={altId} className="text-sm font-medium">
+        Alt text
+        <input
+          id={altId}
+          value={image.alt}
+          maxLength={MAX_ALT_TEXT}
+          placeholder="What the image shows"
+          onChange={(event) => set({ alt: event.target.value || null })}
+          className={`mt-1 w-72 max-w-full text-base font-normal ${inputClass}`}
+        />
+      </label>
+      <label htmlFor={widthId} className="text-sm font-medium">
+        Width
+        <select
+          id={widthId}
+          value={image.width ?? ""}
+          onChange={(event) => set({ width: event.target.value ? Number(event.target.value) : null })}
+          className={`mt-1 text-base font-normal ${inputClass}`}
+        >
+          <option value="">Full width or its own size</option>
+          {IMAGE_WIDTHS.filter((width) => width !== 100).map((width) => (
+            <option key={width} value={width}>
+              {width}%
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }
@@ -200,7 +345,8 @@ const BLOCKS = [
   { value: "4", label: "Heading 4" },
 ] as const;
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, onImages }: { editor: Editor; onImages?: (files: File[]) => void }) {
+  const imageInput = useRef<HTMLInputElement>(null);
   const state = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
@@ -284,6 +430,24 @@ function Toolbar({ editor }: { editor: Editor }) {
           onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
         />
         <ToolButton label="Divider" Icon={Minus} onClick={() => chain().setHorizontalRule().run()} />
+        {onImages && (
+          <>
+            <ToolButton label="Image" Icon={ImageIcon} onClick={() => imageInput.current?.click()} />
+            <input
+              ref={imageInput}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+              multiple
+              hidden
+              aria-label="Choose images"
+              onChange={(event) => {
+                const chosen = [...(event.target.files ?? [])];
+                event.target.value = "";
+                if (chosen.length > 0) onImages(chosen);
+              }}
+            />
+          </>
+        )}
       </div>
       {linking && (
         <div className="flex flex-wrap items-end gap-2 px-1 py-2">

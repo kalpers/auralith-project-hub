@@ -16,6 +16,7 @@ import {
 } from "./content";
 
 const person = "3f9a2c1e-1b2d-4c3e-9f4a-5b6c7d8e9f01";
+const picture = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const text = (value: string, marks?: unknown[]) => ({ type: "text", text: value, ...(marks && { marks }) });
 const paragraph = (...content: unknown[]) => ({ type: "paragraph", ...(content.length && { content }) });
 const doc = (...content: unknown[]) => ({ type: "doc", content });
@@ -25,7 +26,7 @@ const cell = (type: string, value: string) => ({
   content: [paragraph(text(value))],
 });
 
-/** One of everything schema version 1 allows (D12). */
+/** One of everything schema version 2 allows (D12, Phase 11 D17). */
 const everything = doc(
   { type: "heading", attrs: { level: 2 }, content: [text("Steps")] },
   paragraph(
@@ -69,6 +70,9 @@ const everything = doc(
       { type: "tableRow", content: [cell("tableCell", "depth"), cell("tableCell", "12 m")] },
     ],
   },
+  // Schema version 2 (Phase 11 D17).
+  { type: "image", attrs: { attachmentId: picture, alt: "The login screen", width: 50 } },
+  { type: "image", attrs: { attachmentId: picture, alt: null, width: null } },
   paragraph(),
 );
 
@@ -82,7 +86,7 @@ const refused = (value: unknown) => {
   return "accepted";
 };
 
-describe("schema version 1 (D11, D12)", () => {
+describe("schema version 2 (D11, D12, Phase 11 D17)", () => {
   it("keeps everything it allows, unchanged", () => {
     expect(parseRichText(everything)).toEqual(everything);
   });
@@ -122,7 +126,16 @@ describe("schema version 1 (D11, D12)", () => {
     const cases: [string, unknown][] = [
       ["a script", doc({ type: "script", content: [text("alert(1)")] })],
       ["raw HTML", doc({ type: "html", attrs: { html: "<b>x</b>" } })],
-      ["an image", doc({ type: "image", attrs: { src: "https://example.com/x.png" } })],
+      ["an image from elsewhere", doc({ type: "image", attrs: { src: "https://example.com/x.png" } })],
+      ["an image with its address", doc({ type: "image", attrs: { attachmentId: picture, src: "/api/attachments/x" } })],
+      ["an image without an attachment", doc({ type: "image", attrs: { alt: "x" } })],
+      ["an image of something else", doc({ type: "image", attrs: { attachmentId: "../../etc/passwd" } })],
+      ["an image with content", doc({ type: "image", attrs: { attachmentId: picture }, content: [text("x")] })],
+      ["an inline image", doc(paragraph({ type: "image", attrs: { attachmentId: picture } }))],
+      ["an odd width", doc({ type: "image", attrs: { attachmentId: picture, width: 33 } })],
+      ["a width in pixels", doc({ type: "image", attrs: { attachmentId: picture, width: "300px" } })],
+      ["alt text too long", doc({ type: "image", attrs: { attachmentId: picture, alt: "x".repeat(501) } })],
+      ["alt text that isn't text", doc({ type: "image", attrs: { attachmentId: picture, alt: { html: "<b>" } } })],
       ["a blockquote", doc({ type: "blockquote", content: [paragraph(text("x"))] })],
       ["a style attribute", doc({ type: "paragraph", attrs: { style: "color:red" } })],
       ["an onclick", doc(paragraph(text("x", [{ type: "bold", attrs: { onclick: "x()" } }])))],
@@ -187,10 +200,30 @@ describe("schema version 1 (D11, D12)", () => {
     expect(mentionedUserIds(null)).toEqual([]);
   });
 
-  it("reads stored version 1 and refuses versions it doesn't know", () => {
+  it("reads stored versions 1 and 2 as stored, and refuses versions it doesn't know", () => {
+    const version1 = doc(paragraph(text("old")));
     expect(readRichText(null, null)).toBeNull();
-    expect(readRichText(1, everything)).toBe(everything);
-    expect(() => readRichText(2, everything)).toThrow(ContentError);
+    expect(readRichText(1, version1)).toBe(version1);
+    expect(readRichText(2, everything)).toBe(everything);
+    expect(() => readRichText(3, everything)).toThrow(ContentError);
+  });
+
+  it("normalizes images: lower-case IDs, trimmed alt text, no empty alt (Phase 11 D17)", () => {
+    expect(
+      parseRichText(doc({ type: "image", attrs: { attachmentId: picture.toUpperCase(), alt: "  A chart  " } })),
+    ).toEqual(doc({ type: "image", attrs: { attachmentId: picture, alt: "A chart", width: null } }));
+    expect(parseRichText(doc({ type: "image", attrs: { attachmentId: picture, alt: "   ", width: 100 } }))).toEqual(
+      doc({ type: "image", attrs: { attachmentId: picture, alt: null, width: 100 } }),
+    );
+    // An image alone is a description, not an empty one.
+    expect(parseRichText(doc({ type: "image", attrs: { attachmentId: picture } }))).not.toBeNull();
+  });
+
+  it("holds at most 100 images (D11)", () => {
+    const images = (count: number) =>
+      doc(...Array.from({ length: count }, () => ({ type: "image", attrs: { attachmentId: picture } })));
+    expect(refused(images(100))).toBe("accepted");
+    expect(refused(images(101))).toBe("too many images");
   });
 });
 
@@ -217,6 +250,7 @@ describe("the editor and the server agree (D14)", () => {
         "hardBreak",
         "heading",
         "horizontalRule",
+        "image",
         "listItem",
         "mention",
         "orderedList",

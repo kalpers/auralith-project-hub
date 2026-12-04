@@ -29,6 +29,13 @@ export const auditEventDefinitions = {
   "organization.name-changed": none,
   "organization.two-step-required": none,
   "organization.two-step-optional": none,
+  // Phase 11 D7, D25: sizes in megabytes.
+  "organization.upload-limit-changed": z.strictObject({
+    from: z.number().int().min(1).max(500),
+    to: z.number().int().min(1).max(500),
+  }),
+  // Phase 11 D10, D25: the item (absent for a create-form upload) and nothing about the file.
+  "files.infected-refused": z.strictObject({ itemId: z.uuid().nullable(), projectId: z.uuid() }),
   "organization.admin-added": none,
   "organization.admin-removed": none,
   "auth.signed-in": z.strictObject({ twoStep: z.enum(["none", "code", "recovery-code"]) }),

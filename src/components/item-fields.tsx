@@ -19,13 +19,25 @@ import {
   type ItemIcon,
 } from "@/modules/work-items/item-rules";
 
-import { isEmptyDoc, RichTextEditor } from "./editor/rich-text-editor";
+import { isEmptyDoc, RichTextEditor, type ImageUploads } from "./editor/rich-text-editor";
 import { Badge, buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
 import { PersonPicker } from "./person-picker";
 import { RichText } from "./rich-text";
 
 export type Message = { kind: "error" | "conflict"; text: string } | null;
+
+/** After a save that left out images of items the person can't see (Phase 11 D17). */
+export function leftOutMessage(count: number | undefined): Message {
+  if (!count) return null;
+  return {
+    kind: "conflict",
+    text:
+      count === 1
+        ? "Saved without 1 image, which belongs to an item you can't see or can't attach files to."
+        : `Saved without ${count} images, which belong to items you can't see or can't attach files to.`,
+  };
+}
 
 export const CONFLICT =
   "Someone else changed this field, so your change wasn't saved. Their value is shown now.";
@@ -54,7 +66,7 @@ function useFieldSave(itemId: string, field: EditableField) {
         setMessage({ kind: "conflict", text: editing ? CONFLICT_EDITING : CONFLICT });
         return { saved: false, current: result.value.current };
       }
-      setMessage(null);
+      setMessage(leftOutMessage(result.value.imagesLeftOut));
       return { saved: true };
     } finally {
       setPending(false);
@@ -215,12 +227,15 @@ export function DescriptionField({
   value,
   names,
   mayEdit,
+  uploads,
 }: {
   itemId: string;
   projectId: string;
   value: Document | null;
   names: Record<string, string>;
   mayEdit: boolean;
+  /** With "attach files": images can be pasted, dropped or chosen (Phase 11 D16). */
+  uploads?: ImageUploads;
 }) {
   const { save, message, setMessage, pending } = useFieldSave(itemId, "description");
   const [baseline, setBaseline] = useState<{ doc: Document | null } | null>(null);
@@ -260,6 +275,7 @@ export function DescriptionField({
             projectId={projectId}
             label="Description"
             onChange={setDraft}
+            uploads={uploads}
           />
           <ChangedElsewhere show={changedElsewhere} />
           <SaveCancel pending={pending} onSave={() => void submit()} onCancel={() => setBaseline(null)} />

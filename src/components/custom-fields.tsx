@@ -15,7 +15,7 @@ import {
 import type { RichText as Document } from "@/modules/work-items/content";
 
 import { formatDay } from "./dates";
-import { isEmptyDoc, RichTextEditor } from "./editor/rich-text-editor";
+import { isEmptyDoc, RichTextEditor, type ImageUploads } from "./editor/rich-text-editor";
 import { Badge, buttonClass, inputClass } from "./fields";
 import {
   ChangedElsewhere,
@@ -24,6 +24,7 @@ import {
   Detail,
   EditButton,
   FieldMessage,
+  leftOutMessage,
   SaveCancel,
   type Message,
 } from "./item-fields";
@@ -173,6 +174,7 @@ export function FieldInput({
   onNames,
   autoFocus = false,
   showLabel = false,
+  uploads,
 }: {
   field: CustomField;
   value: FieldValue;
@@ -183,6 +185,8 @@ export function FieldInput({
   onNames: (names: Record<string, string>) => void;
   autoFocus?: boolean;
   showLabel?: boolean;
+  /** Images in long text (Phase 11 D16, D18). */
+  uploads?: ImageUploads;
 }) {
   const inputId = useId();
   const label = (
@@ -239,6 +243,7 @@ export function FieldInput({
             projectId={projectId}
             label={field.name}
             onChange={(doc: JSONContent) => onChange(isEmptyDoc(doc) ? null : (doc as Document))}
+            uploads={uploads}
           />
         </div>
       );
@@ -333,6 +338,7 @@ function CustomFieldRow({
   people,
   mentionNames,
   mayEdit,
+  uploads,
 }: {
   itemId: string;
   projectId: string;
@@ -340,6 +346,7 @@ function CustomFieldRow({
   people: People;
   mentionNames: Record<string, string>;
   mayEdit: boolean;
+  uploads?: ImageUploads;
 }) {
   const router = useRouter();
   const [baseline, setBaseline] = useState<{ value: FieldValue } | null>(null);
@@ -366,7 +373,7 @@ function CustomFieldRow({
         if (editing) setBaseline({ value: result.value.current });
         return false;
       }
-      setMessage(null);
+      setMessage(leftOutMessage(result.value.imagesLeftOut));
       return true;
     } finally {
       setPending(false);
@@ -409,6 +416,7 @@ function CustomFieldRow({
             names={names}
             onNames={setNames}
             autoFocus
+            uploads={uploads}
           />
           <ChangedElsewhere show={changedElsewhere} />
           <div className="flex flex-wrap gap-2">
@@ -458,6 +466,7 @@ export function CustomFieldRows({
   people,
   mentionNames,
   mayEdit,
+  uploads,
 }: {
   itemId: string;
   projectId: string;
@@ -465,6 +474,7 @@ export function CustomFieldRows({
   people: People;
   mentionNames: Record<string, string>;
   mayEdit: boolean;
+  uploads?: ImageUploads;
 }) {
   return (
     <>
@@ -478,6 +488,7 @@ export function CustomFieldRows({
           people={people}
           mentionNames={mentionNames}
           mayEdit={mayEdit}
+          uploads={uploads}
         />
       ))}
     </>
@@ -488,7 +499,15 @@ export function CustomFieldRows({
  * A new item's custom fields in the create form (7.3, Phase 10 D17): the chosen type's fields,
  * required ones marked, sent together as one JSON object.
  */
-export function CreateFormFields({ projectId, fields }: { projectId: string; fields: CustomField[] }) {
+export function CreateFormFields({
+  projectId,
+  fields,
+  uploads,
+}: {
+  projectId: string;
+  fields: CustomField[];
+  uploads?: ImageUploads;
+}) {
   const [values, setValues] = useState<Record<string, FieldValue>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const shown = Object.fromEntries(
@@ -506,6 +525,7 @@ export function CreateFormFields({ projectId, fields }: { projectId: string; fie
             names={names}
             onNames={setNames}
             showLabel
+            uploads={uploads}
           />
           {field.help && <p className="mt-1 text-sm text-muted">{field.help}</p>}
         </div>

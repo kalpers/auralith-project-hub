@@ -30,13 +30,17 @@ import { TypeIcon } from "@/components/item-icons";
 import { ProgressBar } from "@/components/epic-chip";
 import { ItemHistory } from "@/components/item-history";
 import { ItemLinks } from "@/components/item-links";
+import { ItemAttachments } from "@/components/files/item-attachments";
 import { LiveRefresh } from "@/components/live-refresh";
+import { ImageSizesProvider } from "@/components/rich-image";
 import { RestrictionEditor } from "@/components/restriction-editor";
 import { Page } from "@/components/signed-in-page";
 import { StatusField } from "@/components/status-field";
 import { StatusLozenge } from "@/components/status-lozenge";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadItemPage } from "@/http/page-data";
+import { imageIdsIn } from "@/modules/files/attachments";
+import type { RichText } from "@/modules/work-items/content";
 import { formatItemKey, parseItemKey } from "@/modules/work-items/item-rules";
 
 export const metadata: Metadata = { title: "Item" };
@@ -64,6 +68,18 @@ export default async function ItemPage({
   const { item, links, history, restriction } = await loadItemPage(actor, key, { children });
   const may = new Set(item.permissions);
   const mayEdit = may.has("items.edit");
+  // Images go in the text with "attach files" (Phase 11 D16).
+  const uploads = may.has("items.attach")
+    ? { place: { itemId: item.id }, maxMegabytes: item.maxUploadMegabytes }
+    : undefined;
+  const imageSizes = Object.fromEntries(
+    item.attachments.map((attachment) => [attachment.id, { width: attachment.width, height: attachment.height }]),
+  );
+  const usedInText = imageIdsIn(item.description).concat(
+    item.customFields.fields.flatMap((field) =>
+      field.type === "long-text" ? imageIdsIn(field.value as RichText | null) : [],
+    ),
+  );
 
   return (
     <Page
@@ -120,6 +136,7 @@ export default async function ItemPage({
       }
     >
       <LiveRefresh topic={{ item: item.id }} />
+      <ImageSizesProvider sizes={imageSizes}>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <DescriptionField
@@ -128,6 +145,15 @@ export default async function ItemPage({
             value={item.description}
             names={item.mentionNames}
             mayEdit={mayEdit}
+            uploads={uploads}
+          />
+
+          <ItemAttachments
+            itemId={item.id}
+            attachments={item.attachments}
+            mayAttach={may.has("items.attach")}
+            maxMegabytes={item.maxUploadMegabytes}
+            usedInText={usedInText}
           />
 
           {item.children && (
@@ -353,6 +379,7 @@ export default async function ItemPage({
               people={item.customFields.people}
               mentionNames={item.mentionNames}
               mayEdit={mayEdit}
+              uploads={uploads}
             />
             <Detail label="Created">
               <span className="inline-block pt-1.5">
@@ -407,6 +434,7 @@ export default async function ItemPage({
           )}
         </aside>
       </div>
+      </ImageSizesProvider>
     </Page>
   );
 }

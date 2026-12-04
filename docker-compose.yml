@@ -20,5 +20,20 @@ services:
       retries: 10
       start_period: 10s
 
+  # For tests only (Phase 11 D5): an S3 gateway with throwaway keys. The app never uses it. Port
+  # 7072, so the Knowledge Hub's gateway on 7071 can run alongside.
+  test-s3:
+    image: versity/versitygw:v1.11.0
+    restart: unless-stopped
+    environment:
+      ROOT_ACCESS_KEY: auralith
+      ROOT_SECRET_KEY: local_test_only
+    command: ["--port", ":7070", "--health", "/health", "--quiet", "posix", "/data"]
+    ports:
+      - "127.0.0.1:7072:7070"
+    volumes:
+      - test_s3_data:/data
+
 volumes:
   postgres_data:
+  test_s3_data:

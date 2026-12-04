@@ -22,7 +22,10 @@ export type HistoryEntry = {
   customField?: { name: string; type: FieldType } | null;
 };
 
-const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "status-moved" | "link" | "custom-field">, string> = {
+const FIELD_NAMES: Record<
+  Exclude<HistoryField, "created" | "restriction" | "status-moved" | "link" | "custom-field" | "attachment">,
+  string
+> = {
   summary: "summary",
   description: "description",
   type: "type",
@@ -81,6 +84,17 @@ function describe(entry: HistoryEntry): ReactNode {
       return entry.to ? "restricted the item" : "removed the restriction";
     case "description":
       return "changed the description";
+    case "attachment":
+      // By name, "(removed)" once removed (Phase 11 D15).
+      return entry.to ? (
+        <>
+          attached <q className="break-all">{String(entry.to)}</q>
+        </>
+      ) : (
+        <>
+          removed the attachment <q className="break-all">{String(entry.from)}</q>
+        </>
+      );
     case "link":
       // "blocks WEB-3", from this item's side (Phase 9 D12).
       return entry.to ? <>added the link {String(entry.to)}</> : <>removed the link {String(entry.from)}</>;

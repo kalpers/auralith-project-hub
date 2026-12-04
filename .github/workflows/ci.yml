@@ -30,6 +30,8 @@ jobs:
     env:
       APP_BASE_URL: http://127.0.0.1:3200
       APP_SECRET: Y2ktb25seS1zZWNyZXQtbm90LXVzZWQtYW55d2hlcmUtZWxzZQ==
+      FILE_DIRECTORY: .local/files
+      TEST_S3_ENDPOINT: http://127.0.0.1:7072
       MIGRATION_DATABASE_URL: postgresql://auralith_projects_owner:ci_only_password@127.0.0.1:5434/auralith_projects
       DATABASE_URL: postgresql://auralith_projects_runtime:ci_only_runtime_password@127.0.0.1:5434/auralith_projects
       TEST_MIGRATION_DATABASE_URL: postgresql://auralith_projects_owner:ci_only_password@127.0.0.1:5434/auralith_projects_test
@@ -53,6 +55,12 @@ jobs:
         run: |
           npm run db:migrate
           npm run db:seed
+      - name: S3 gateway for tests (Phase 11 D5)
+        run: >-
+          docker run -d -p 127.0.0.1:7072:7070
+          -e ROOT_ACCESS_KEY=auralith -e ROOT_SECRET_KEY=local_test_only
+          versity/versitygw:v1.11.0 --port :7070 --health /health --quiet posix /tmp
+          && curl --retry 20 --retry-all-errors --retry-delay 1 -sf http://127.0.0.1:7072/health
       - run: npm run test:unit
       - run: npm run test:integration
       - run: npm run build

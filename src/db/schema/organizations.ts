@@ -11,6 +11,8 @@ export const organizations = pgTable(
     name: text("name").notNull(),
     // Everyone must use two-step sign-in (16.1, Phase 2 D12).
     requireTwoStep: boolean("require_two_step").notNull().default(false),
+    // The largest upload, set by organization admins (10.2, Phase 11 D7).
+    maxUploadMegabytes: integer("max_upload_megabytes").notNull().default(100),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -22,5 +24,9 @@ export const organizations = pgTable(
     unique("organizations_singleton_unique").on(table.singleton),
     check("organizations_singleton_check", sql`${table.singleton}`),
     check("organizations_name_check", sql`length(trim(${table.name})) > 0`),
+    check(
+      "organizations_max_upload_check",
+      sql`${table.maxUploadMegabytes} between 1 and 500`,
+    ),
   ],
 );

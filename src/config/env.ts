@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { z } from "zod";
 
 const postgresUrl = z.url({
@@ -10,6 +12,22 @@ const httpUrl = z.url({
 });
 
 const optionalText = z.preprocess((value) => (value === "" ? undefined : value), z.string().optional());
+
+/** Files are never where Next.js serves from, nor the whole project, which holds those folders (D3). */
+function isServedFolder(directory: string): boolean {
+  const project = process.cwd();
+  const target = path.resolve(/*turbopackIgnore: true*/ project, directory);
+  const inside = (folder: string, holder: string) => {
+    const relative = path.relative(holder, folder);
+    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  };
+  return (
+    inside(project, target) ||
+    ["public", ".next", "src"].some((name) =>
+      inside(target, path.join(/*turbopackIgnore: true*/ project, name)),
+    )
+  );
+}
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -46,7 +64,43 @@ const envSchema = z.object({
   SMTP_USER: optionalText,
   SMTP_PASSWORD: optionalText,
   SMTP_FROM: optionalText,
+  // Where uploaded files are kept (Phase 11 D1 to D4). Never in PostgreSQL or `public/`.
+  FILE_STORAGE: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["disk", "s3"], { error: "must be disk or s3" }).default("disk"),
+  ),
+  FILE_DIRECTORY: optionalText,
+  S3_BUCKET: optionalText,
+  S3_REGION: optionalText,
+  S3_ENDPOINT: z.preprocess((value) => (value === "" ? undefined : value), httpUrl.optional()),
+  S3_ACCESS_KEY_ID: optionalText,
+  S3_SECRET_ACCESS_KEY: optionalText,
+  // Uploads aren't scanned for viruses when CLAMAV_HOST is empty (D10).
+  CLAMAV_HOST: optionalText,
+  CLAMAV_PORT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.coerce.number().int().min(1).max(65535).default(3310),
+  ),
+  // Only tests read this: a local S3 gateway (D5).
+  TEST_S3_ENDPOINT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    httpUrl.default("http://127.0.0.1:7072"),
+  ),
 }).superRefine((value, context) => {
+  const needed = (name: string, message: string) =>
+    context.addIssue({ code: "custom", path: [name], message });
+  if (value.FILE_STORAGE === "disk") {
+    if (!value.FILE_DIRECTORY) needed("FILE_DIRECTORY", "must be set when FILE_STORAGE is disk");
+    else if (isServedFolder(value.FILE_DIRECTORY)) {
+      needed("FILE_DIRECTORY", "must not be in a folder that is served or rebuilt");
+    }
+  } else {
+    if (!value.S3_BUCKET) needed("S3_BUCKET", "must be set when FILE_STORAGE is s3");
+    if (!value.S3_REGION) needed("S3_REGION", "must be set when FILE_STORAGE is s3");
+  }
+  if (Boolean(value.S3_ACCESS_KEY_ID) !== Boolean(value.S3_SECRET_ACCESS_KEY)) {
+    needed("S3_SECRET_ACCESS_KEY", "must be set exactly when S3_ACCESS_KEY_ID is");
+  }
   if (value.SMTP_HOST && !value.SMTP_FROM) {
     context.addIssue({ code: "custom", path: ["SMTP_FROM"], message: "must be set with SMTP_HOST" });
   }

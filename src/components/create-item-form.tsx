@@ -11,6 +11,7 @@ import { ActionForm } from "./action-form";
 import { CreateFormFields, type CustomField } from "./custom-fields";
 import { isEmptyDoc, RichTextEditor } from "./editor/rich-text-editor";
 import { Checkbox, Field, Select } from "./fields";
+import { PendingAttachments } from "./files/pending-attachments";
 import { PersonPicker, type PickedPerson } from "./person-picker";
 
 type Option = { id: string; name: string };
@@ -34,6 +35,8 @@ export function CreateItemForm({
   epics = [],
   fields = {},
   summary = "",
+  mayAttach = false,
+  maxUploadMegabytes = 100,
 }: {
   projectId: string;
   parentId: string | null;
@@ -50,7 +53,11 @@ export function CreateItemForm({
   fields?: Record<string, Omit<CustomField, "value">[]>;
   /** Carried over from the backlog's inline create (Phase 10 D15). */
   summary?: string;
+  /** Files and pasted images, uploaded before the item exists (Phase 11 D18). */
+  mayAttach?: boolean;
+  maxUploadMegabytes?: number;
 }) {
+  const uploads = mayAttach ? { place: { projectId }, maxMegabytes: maxUploadMegabytes } : undefined;
   const [typeId, setTypeId] = useState(types[0]?.id ?? "");
   const choosesEpic = !parentId && epics.length > 0 && types.find((type) => type.id === typeId)?.level !== "epic";
   const [description, setDescription] = useState<JSONContent | null>(null);
@@ -82,6 +89,7 @@ export function CreateItemForm({
           projectId={projectId}
           label="Description"
           onChange={setDescription}
+          uploads={uploads}
         />
         <input
           type="hidden"
@@ -104,7 +112,9 @@ export function CreateItemForm({
         key={typeId}
         projectId={projectId}
         fields={(fields[typeId] ?? []).map((field) => ({ ...field, value: null }))}
+        uploads={uploads}
       />
+      {mayAttach && <PendingAttachments projectId={projectId} maxMegabytes={maxUploadMegabytes} />}
       <Select label="Priority" name="priorityId" defaultValue={medium?.id}>
         {priorities.map((priority) => (
           <option key={priority.id} value={priority.id}>

@@ -6,9 +6,11 @@ import StarterKit from "@tiptap/starter-kit";
 
 import { safeHref } from "@/modules/work-items/content";
 
+import { AttachmentImage } from "./image-node";
+
 /**
- * The description editor's nodes and marks: exactly schema version 1 (D12). Anything pasted that
- * isn't here is dropped by the editor, and the server checks again (D14).
+ * The description editor's nodes and marks: exactly schema version 2 (D12, Phase 11 D17). Anything
+ * pasted that isn't here is dropped by the editor, and the server checks again (D14).
  */
 export function editorExtensions(
   mention: Partial<MentionOptions["suggestion"]> = {},
@@ -31,6 +33,7 @@ export function editorExtensions(
     TableRow,
     TableHeader,
     TableCell,
+    AttachmentImage,
     Mention.configure({
       HTMLAttributes: { class: "mention" },
       renderText: ({ node }) => `@${node.attrs.label ?? "someone"}`,

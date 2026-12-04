@@ -5,9 +5,12 @@ import { deleteExpiredIdempotencyKeys } from "@/infrastructure/idempotency/run-i
 import { jobKinds } from "@/infrastructure/jobs/job-kinds";
 import { deleteOldFinishedJobs, runJobs } from "@/infrastructure/jobs/run-jobs";
 import { deleteOldDeliveredEvents, dispatchOutbox } from "@/infrastructure/outbox/dispatch-outbox";
+import { getFileStorage } from "@/infrastructure/files/file-storage";
 import { createAccountEmailHandlers } from "@/modules/auth/account-emails";
 import { accountEventDefinitions } from "@/modules/auth/account-events";
 import { deleteOldSessions } from "@/modules/auth/sessions";
+import { removeLeftoverUploads } from "@/modules/files/attachments";
+import { createFileHandlers, fileEventDefinitions } from "@/modules/files/file-events";
 
 import { repeat } from "./repeat";
 
@@ -30,6 +33,12 @@ async function runAccountEmail(): Promise<void> {
   });
 }
 
+/** Stored bytes nothing uses any more, removed after commit (Phase 11 D14). Its own claim, too. */
+async function runFileRemovals(): Promise<void> {
+  const handlers = createFileHandlers(getFileStorage());
+  await dispatchOutbox(getDatabase(), fileEventDefinitions, handlers, { events: Object.keys(handlers) });
+}
+
 /** Only kinds this version knows (D15). Says whether more may be waiting. */
 async function runKnownJobs(): Promise<boolean> {
   const kinds = Object.keys(jobKinds);
@@ -43,6 +52,8 @@ async function cleanUp(): Promise<void> {
   await deleteOldFinishedJobs(database);
   await deleteExpiredIdempotencyKeys(database);
   await deleteOldSessions(database);
+  // Create-form uploads never used, and bytes stored but never attached (Phase 11 D8, D18).
+  await removeLeftoverUploads(database);
 }
 
 /** Starts the outbox, job runner and cleanup in this process, once (Phase 2 D15). */
@@ -51,5 +62,6 @@ export function startBackgroundWorker(): void {
   store.auralithProjectsWorker = true;
   repeat("account-email", runAccountEmail, POLL_MS);
   repeat("jobs", runKnownJobs, POLL_MS);
+  repeat("file-removals", runFileRemovals, POLL_MS);
   repeat("cleanup", cleanUp, CLEANUP_MS);
 }

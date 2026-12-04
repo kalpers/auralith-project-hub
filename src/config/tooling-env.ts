@@ -73,5 +73,9 @@ export function testWebProcessEnv(mode: "dev" | "start"): NodeJS.ProcessEnv {
     SMTP_HOST: "",
     SMTP_USER: "",
     SMTP_PASSWORD: "",
+    // Uploads from browser tests go to a folder of their own, never the developer's files (Phase 11).
+    FILE_STORAGE: "disk",
+    FILE_DIRECTORY: ".local/test-files",
+    CLAMAV_HOST: "",
   };
 }
