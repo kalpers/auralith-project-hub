@@ -105,7 +105,7 @@ Reviewed and applied to the development database with `npm run db:migrate`. `pha
 | Atlassian names, icons, colors or copy | None in `src/`. The admin icon is Lucide's `ListPlus` |
 | Rules in `CLAUDE.md` | No `process.env`, Drizzle or `@/db` imports in `src/app` pages or `src/components`. Server actions only pass the database to modules, as the existing action files do |
 | Secrets | None in the changed and new files. The browser spec uses the shared test password, as every spec does |
-| CI | Not run; it runs when the owner pushes |
+| CI | **First run failed** one integration test: a board card showed a multiple-choice value as "Beta, Alpha" instead of "Alpha, Beta". Values are read in ID order, and IDs are random, so the order passed or failed by chance. Fixed in `cardFieldValues`: cards now list options in the field's option order and people by name. Typecheck and lint pass, `custom-fields.test.ts` passes 19 of 19, and the card test then passed in 5 repeat runs. CI needs to run again after the owner pushes the fix |
 
 ## Tests executed
 

@@ -438,25 +438,37 @@ export async function cardFieldValues(
   const personIds = fields
     .filter((field) => field.type === "person" || field.type === "people")
     .flatMap((field) => all.flatMap((record) => asList(record[field.id] ?? null)));
-  const options = Object.fromEntries(
-    (optionIds.length === 0
+  const optionRows =
+    optionIds.length === 0
       ? []
       : await tx
           .select({ id: customFieldOptions.id, name: customFieldOptions.name })
           .from(customFieldOptions)
           .where(inArray(customFieldOptions.id, [...new Set(optionIds)]))
-    ).map((option) => [option.id, option.name]),
-  );
+          .orderBy(asc(customFieldOptions.position), asc(customFieldOptions.id));
+  const options = Object.fromEntries(optionRows.map((option) => [option.id, option.name]));
   const people = Object.fromEntries(
     Object.entries(await peopleNamed(tx, personIds)).map(([id, person]) => [id, person.name]),
   );
+  // Values are stored in ID order; cards list options in the field's order and people by name.
+  const optionRank = new Map(optionRows.map((option, index) => [option.id, index]));
+  const inOrder = (type: FieldType, value: FieldValue): FieldValue => {
+    if (!Array.isArray(value)) return value;
+    if (type === "multiple-choice") {
+      return [...value].sort((a, b) => (optionRank.get(a) ?? 0) - (optionRank.get(b) ?? 0));
+    }
+    if (type === "people") {
+      return [...value].sort((a, b) => (people[a] ?? "").localeCompare(people[b] ?? "") || a.localeCompare(b));
+    }
+    return value;
+  };
   for (const card of cards) {
     const record = values.get(card.id) ?? {};
     const shown: CardField[] = [];
     for (const fieldId of cardFieldIds) {
       const field = byId.get(fieldId);
       if (!field || !active.has(`${card.typeId}:${fieldId}`)) continue;
-      const value = record[fieldId] ?? null;
+      const value = inOrder(field.type, record[fieldId] ?? null);
       const text = cardText(field.type, value, { options, people });
       if (text === null) continue;
       shown.push({
