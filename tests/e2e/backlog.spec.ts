@@ -167,6 +167,8 @@ test("completing the sprint sends what isn't done back to the backlog (5.4, D6)"
   await expect(
     first.getByRole("region", { name: /^Done\s*\d/ }).locator(`[data-testid="card"][data-key="${key(1)}"]`),
   ).toBeVisible();
+  // The card moves on screen at once; the move is saved once the board says so.
+  await expect(first.getByText(`${key(1)} moved to Done.`)).toBeAttached();
 
   await admin.goto(boardUrl);
   const header = admin.getByRole("region", { name: "Active sprint" });
