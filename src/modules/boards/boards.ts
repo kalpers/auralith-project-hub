@@ -25,6 +25,8 @@ import {
   PROJECT_PERMISSIONS,
   type ProjectTemplate,
 } from "@/modules/permissions/project-permissions";
+import { cardFieldValues } from "@/modules/fields/field-values";
+import { boardCardFieldIds } from "@/modules/fields/fields";
 import { epicIdOf, epicsById } from "@/modules/work-items/hierarchy";
 import { formatItemKey } from "@/modules/work-items/item-rules";
 import type { WorkflowDefinition } from "@/modules/workflows/workflow-rules";
@@ -318,6 +320,7 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
         summary: workItems.summary,
         statusId: workItems.statusId,
         columnId: ranked.columnId,
+        typeId: workItems.itemTypeId,
         typeName: itemTypes.name,
         typeIcon: itemTypes.icon,
         priorityId: priorities.id,
@@ -365,6 +368,13 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
       project.id,
       project.key,
       rows.flatMap((row) => (row.epicId ? [row.epicId] : [])),
+    );
+    // Chosen custom fields on the cards shown (7.4, Phase 10 C1, D16).
+    const cardFields = await cardFieldValues(
+      tx,
+      project.id,
+      await boardCardFieldIds(tx, board.id),
+      rows.map((row) => ({ id: row.id, typeId: row.typeId })),
     );
     return {
       project: {
@@ -418,6 +428,7 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
         })(),
         hasLabels: row.hasLabels,
         hasDescription: row.hasDescription,
+        fields: cardFields.get(row.id) ?? [],
       })),
       /** Progress of the epics on cards, for epic lanes (Phase 9 D18). */
       epicProgress: Object.fromEntries([...epics.values()].map((epic) => [epic.id, epic.progress])),

@@ -49,6 +49,7 @@ import { EpicChip, ProgressBar } from "./epic-chip";
 import { buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
 import { LiveRefresh } from "./live-refresh";
+import { LocalTime } from "./local-time";
 import { Menu, MenuDivider, MenuHeading } from "./menu";
 import { StatusLozenge } from "./status-lozenge";
 
@@ -644,8 +645,40 @@ function BoardCard({
           )}
         </span>
       </div>
+      {card.fields.length > 0 && (
+        <dl className="mt-2 space-y-0.5 text-xs" data-testid="card-fields">
+          {card.fields.map((field) => (
+            <div key={field.id} className="flex min-w-0 gap-1">
+              <dt className="shrink-0 text-muted">{field.name}:</dt>
+              <dd className="min-w-0 truncate">
+                <CardFieldValue field={field} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </li>
   );
+}
+
+/** A chosen custom field on a card, on one line (Phase 10 D16). */
+function CardFieldValue({ field }: { field: Card["fields"][number] }) {
+  if (field.type === "person" || field.type === "people") {
+    return (
+      <span className="inline-flex items-center gap-0.5">
+        {field.people.map((name, index) => (
+          <Avatar key={`${name}-${index}`} name={name} size={18} />
+        ))}
+        <span className="sr-only">{field.text}</span>
+      </span>
+    );
+  }
+  if (field.type === "single-choice" || field.type === "multiple-choice") {
+    return <span className="rounded bg-hover px-1 font-medium">{field.text}</span>;
+  }
+  if (field.type === "date") return <>{formatDay(field.text)}</>;
+  if (field.type === "date-time") return <LocalTime value={field.text} />;
+  return <>{field.text}</>;
 }
 
 /** The same moves as dragging, without dragging (4.8, D13). */

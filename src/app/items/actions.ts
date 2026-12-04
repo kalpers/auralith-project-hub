@@ -75,9 +75,20 @@ function refresh(): void {
   revalidatePath("/", "layout");
 }
 
+/** The create form's custom field values, sent as one JSON object by field ID. */
+function customFields(form: FormData): Record<string, unknown> {
+  const value = text(form, "customFields");
+  if (!value) return {};
+  try {
+    return z.record(uuid, z.unknown()).parse(JSON.parse(value));
+  } catch {
+    throw new AppError("validation_failed");
+  }
+}
+
 const checkFields = {
   validation_failed:
-    "Check the fields: a summary is needed, labels are letters, digits, - _ and . only, the start date can't be after the due date, and the assignee must be able to see the item.",
+    "Check the fields: a summary is needed, labels are letters, digits, - _ and . only, the start date can't be after the due date, required fields must be filled, and the assignee and people chosen must be able to see the item.",
 };
 
 /** Creates an item or a subtask and opens it (2.1 to 2.5). The form's key makes a retry safe (D16). */
@@ -98,6 +109,8 @@ export async function createItemAction(_previous: ActionState, form: FormData) {
       estimate: text(form, "estimate") || null,
       // A subtask's item, or the epic chosen for a new standard item (Phase 9 D6).
       parentId: optionalId(form, "parentId") ?? optionalId(form, "epicId"),
+      // Custom fields as JSON by field ID; the server checks each against its type (Phase 10 D7).
+      fields: customFields(form),
       restriction: restrict
         ? {
             userIds: [...new Set([actor?.userId ?? "", ...ids(form, "restrictUser")])],

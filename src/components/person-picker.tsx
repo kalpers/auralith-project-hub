@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { findAssigneesAction, findProjectPeopleAction } from "@/app/items/actions";
+import { findFieldPeopleAction } from "@/app/items/field-actions";
 
 import { inputClass } from "./fields";
 
@@ -10,7 +11,8 @@ export type PickedPerson = { id: string; name: string };
 
 /**
  * Finds a person by name (D7): for an assignee, people who can be assigned and see the item; for a
- * restriction, people who can browse the project. Names only, at most 10, from 2 characters.
+ * restriction, people who can browse the project; for a person field, people who can view the item, or browse
+ * the project for a new one (Phase 10 D8). Names only, at most 10, from 2 characters.
  */
 export function PersonPicker({
   kind,
@@ -21,7 +23,7 @@ export function PersonPicker({
   onPick,
   autoFocus = false,
 }: {
-  kind: "assignee" | "project";
+  kind: "assignee" | "project" | "field";
   projectId: string;
   itemId?: string;
   label: string;
@@ -44,7 +46,9 @@ export function PersonPicker({
       const result =
         kind === "assignee"
           ? await findAssigneesAction({ projectId, itemId, query: text })
-          : await findProjectPeopleAction({ projectId, query: text });
+          : kind === "field"
+            ? await findFieldPeopleAction({ projectId, itemId, query: text })
+            : await findProjectPeopleAction({ projectId, query: text });
       if (ticket !== latest.current) return;
       setFound(result.ok ? result.value : []);
       setSearched(true);

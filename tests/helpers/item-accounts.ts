@@ -1,6 +1,7 @@
 import { loadLocalEnv, switchToTestDatabase } from "../../src/config/tooling-env";
 import { closeDatabase, getDatabase } from "../../src/db";
 import {
+  organizationRoleAssignments,
   organizations,
   projectRoleGrants,
   projectRolePermissions,
@@ -19,10 +20,11 @@ import { applyStarterWorkflow } from "../../src/modules/workflows/workflows";
 /**
  * Accounts for the work items, workflows and boards browser tests (Phases 5 to 7), made directly in
  * the test database: an SBU admin and two members of an SBU whose members are members of a Scrum
- * (or, when asked, Kanban) project. Prints the project's key and the SBU's ID. Test database only.
+ * (or, when asked, Kanban) project. With "org-admin" last, the SBU admin is also an organization
+ * admin (Phase 10). Prints the project's key and the SBU's ID. Test database only.
  */
 async function main() {
-  const [adminEmail, firstEmail, secondEmail, password, projectKey = "WORK", sbuName = "Item Desk", kind] =
+  const [adminEmail, firstEmail, secondEmail, password, projectKey = "WORK", sbuName = "Item Desk", kind, extra] =
     process.argv.slice(2);
   const template = kind === "kanban" ? "kanban" : "scrum";
   loadLocalEnv();
@@ -41,6 +43,9 @@ async function main() {
     return user.id;
   };
   const adminId = await make(adminEmail, "Ada Achebe");
+  if (extra === "org-admin") {
+    await database.insert(organizationRoleAssignments).values({ organizationId, userId: adminId, role: "admin" });
+  }
   const firstId = await make(firstEmail, "Ben Bauer");
   const secondId = await make(secondEmail, "Cara Castillo");
   const [sbu] = await database

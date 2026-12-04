@@ -7,6 +7,9 @@ import { getDatabase } from "@/db";
 import { itemAccessRequests, linkTypes, sbuMemberships, users, userSessions, workItemLinks } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
+import * as fieldValuesModule from "@/modules/fields/field-values";
+import * as fieldsModule from "@/modules/fields/fields";
+import * as projectFieldsModule from "@/modules/fields/project-fields";
 import { openLiveTopic } from "@/modules/live-updates/live-hub";
 import type { Actor } from "@/modules/permissions/authorize";
 import * as requestsModule from "@/modules/work-items/access-requests";
@@ -92,6 +95,12 @@ let activeSprintId: string;
 let linkPartnerId: string;
 let relatesTypeId: string;
 let organizationId: string;
+let fieldId: string;
+let fieldName: string;
+let epicId: string;
+let epicNumber: number;
+let openChildId: string;
+let restrictedChildId: string;
 
 const SIGNED_IN: Who[] = who.slice(5) as Who[];
 const BROWSERS: Who[] = [
@@ -447,6 +456,64 @@ const operations: Record<string, Operation> = {
     run: (actor) =>
       typesModule.setProjectItemTypes(db(), actor, { projectId, itemTypeIds: [], expectedVersion: 0 }),
   },
+  // Phase 10: custom fields. Organization admins define them; project administrators choose them.
+  listFields: { rule: typeManagers, run: (actor) => fieldsModule.listFields(db(), actor) },
+  createField: {
+    rule: typeManagers,
+    // The name is taken, so an allowed call is a conflict.
+    run: (actor) => fieldsModule.createField(db(), actor, { name: fieldName, type: "number", help: "" }),
+  },
+  changeField: {
+    rule: typeManagers,
+    run: (actor) => fieldsModule.changeField(db(), actor, { fieldId, name: fieldName, help: "", expectedVersion: 0 }),
+  },
+  saveFieldOptions: {
+    rule: typeManagers,
+    // A text field has no options, so an allowed call is refused as invalid.
+    run: (actor) => fieldsModule.saveFieldOptions(db(), actor, { fieldId, expectedVersion: 0, options: [] }),
+  },
+  setFieldRetired: {
+    rule: typeManagers,
+    run: (actor) => fieldsModule.setFieldRetired(db(), actor, { fieldId, retired: false, expectedVersion: 0 }),
+  },
+  getProjectFieldSetup: {
+    rule: administer,
+    run: (actor) => projectFieldsModule.getProjectFieldSetup(db(), actor, projectId),
+  },
+  setProjectTypeFields: {
+    rule: administer,
+    // A setup the screen never showed, so an allowed call is a conflict.
+    run: (actor) =>
+      projectFieldsModule.setProjectTypeFields(db(), actor, {
+        projectId,
+        itemTypeId: typeId,
+        shown: [{ fieldId: randomUUID(), required: false }],
+        fields: [],
+      }),
+  },
+  getBoardCardFields: {
+    rule: administer,
+    run: (actor) => projectFieldsModule.getBoardCardFields(db(), actor, projectId),
+  },
+  setBoardCardFields: {
+    rule: administer,
+    run: (actor) =>
+      projectFieldsModule.setBoardCardFields(db(), actor, { projectId, shown: [randomUUID()], fieldIds: [] }),
+  },
+  setItemFieldValue: {
+    rule: members,
+    // A stale "shown" value, so an allowed call is a conflict and saves nothing.
+    run: (actor) =>
+      fieldValuesModule.setItemFieldValue(db(), actor, { itemId, fieldId, shown: "Not what it says", value: "x" }),
+  },
+  findFieldPeople: {
+    rule: members,
+    run: (actor) => fieldValuesModule.findFieldPeople(db(), actor, { projectId, query: "te" }),
+  },
+  "findFieldPeople for an item": {
+    rule: members,
+    run: (actor) => fieldValuesModule.findFieldPeople(db(), actor, { projectId, itemId, query: "te" }),
+  },
 };
 
 /** The live stream (D17) is an operation too. */
@@ -540,6 +607,21 @@ const restrictedOperations: Record<string, Operation> = {
         startDate: null,
         dueDate: null,
       }),
+  },
+  setItemFieldValue: {
+    rule: restricted,
+    run: (actor) =>
+      fieldValuesModule.setItemFieldValue(db(), actor, {
+        itemId: restrictedId,
+        fieldId,
+        shown: "Not what it says",
+        value: "x",
+      }),
+  },
+  findFieldPeople: {
+    rule: restricted,
+    run: (actor) =>
+      fieldValuesModule.findFieldPeople(db(), actor, { projectId, itemId: restrictedId, query: "te" }),
   },
   transitionItem: { rule: restricted, run: (actor) => staleMove(restrictedId)(actor) },
   moveCard: { rule: restricted, run: (actor) => staleDrop(restrictedId)(actor) },
@@ -643,6 +725,27 @@ beforeAll(async () => {
       .where(and(eq(linkTypes.organizationId, owningMember.user.organizationId), eq(linkTypes.builtIn, "relates")))
   )[0].id;
 
+  // A custom field on tasks (Phase 10), and an epic with an open child and a restricted one, so
+  // the epic's children, progress and timeline rows are checked per reader too (Phase 9 carry-over).
+  fieldName = `Matrix ${randomUUID().slice(0, 8)}`;
+  fieldId = (
+    await fieldsModule.createField(db(), organizationAdmin.actor, { name: fieldName, type: "short-text", help: "" })
+  ).fieldId;
+  await projectFieldsModule.setProjectTypeFields(db(), directAdmin.actor, {
+    projectId,
+    itemTypeId: typeId,
+    shown: [],
+    fields: [{ fieldId, required: false }],
+  });
+  const epicType = types.find((type) => type.builtIn === "epic")!.id;
+  const anEpic = await createTestItem(owningMember.actor, projectId, { itemTypeId: epicType });
+  epicId = anEpic.itemId;
+  epicNumber = Number(anEpic.key.split("-")[1]);
+  openChildId = (await createTestItem(owningMember.actor, projectId, { itemTypeId: typeId, parentId: epicId })).itemId;
+  restrictedChildId = (
+    await createTestItem(owningMember.actor, projectId, { itemTypeId: typeId, parentId: epicId, restriction: members })
+  ).itemId;
+
   // A planned sprint, and a running one holding the three items, so the Scrum board shows them
   // (Phase 8 D16). Items made later stay in the backlog.
   plannedSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
@@ -709,6 +812,17 @@ const notProtected = [
   "epicsById",
   "blockingLinks",
   "announceLinkedItems",
+  // Phase 10: called by reads and commands that have already checked access.
+  "optionsOf",
+  "activeOrganizationFields",
+  "boardCardFieldIds",
+  "activeFields",
+  "readFieldValues",
+  "writeNewItemFields",
+  "itemFieldsView",
+  "createFormFields",
+  "cardFieldValues",
+  "historyNames",
 ];
 
 it("covers every exported operation", () => {
@@ -727,12 +841,15 @@ it("covers every exported operation", () => {
     hierarchyModule,
     linksModule,
     timelineModule,
+    fieldsModule,
+    fieldValuesModule,
+    projectFieldsModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
       .map(([name]) => name),
   );
-  expect([...Object.keys(operations)].sort()).toEqual(
+  expect([...Object.keys(operations)].filter((name) => !name.includes(" ")).sort()).toEqual(
     exported.filter((name) => !notProtected.includes(name)).sort(),
   );
 });
@@ -783,15 +900,18 @@ describe("lists agree with single checks (D22)", () => {
       descending: false,
       page: 1,
     });
-    // Every item here is an unfinished task, so the backlog holds exactly the list (Phase 8 D8),
-    // and the board exactly the running sprint's section of it (D16).
+    // Every item here but the epic is an unfinished task, so the backlog holds exactly the list
+    // without the epic, which backlogs leave out (Phase 8 D8, Phase 9), and the board exactly the
+    // running sprint's section of it (D16).
     const backlog = await sprintsModule.getBacklog(db(), actor, { projectKey, view: backlogView });
-    expect(backlog.rows.map((row) => row.id).sort()).toEqual(items.map((item) => item.id).sort());
+    const standard = items.filter((item) => item.id !== epicId);
+    expect(standard).toHaveLength(items.length - 1);
+    expect(backlog.rows.map((row) => row.id).sort()).toEqual(standard.map((item) => item.id).sort());
     const inSprint = backlog.rows.filter((row) => row.section === activeSprintId).map((row) => row.id);
     expect([...shown].sort()).toEqual(inSprint.sort());
     expect(view.columns.reduce((total, column) => total + column.count, 0)).toBe(inSprint.length);
     const sections = [...backlog.sprints.map((sprint) => sprint.totals.count), backlog.backlog.totals.count];
-    expect(sections.reduce((a, b) => a + b, 0)).toBe(items.length);
+    expect(sections.reduce((a, b) => a + b, 0)).toBe(standard.length);
     expect(backlog.sprints.find((sprint) => sprint.id === activeSprintId)?.totals.count).toBe(inSprint.length);
 
     // A one-card or one-row read agrees too (D23).
@@ -801,6 +921,38 @@ describe("lists agree with single checks (D22)", () => {
       const row = await sprintsModule.getBacklogRow(db(), actor, { projectKey, itemId: id, view: backlogView });
       expect(row.row?.id ?? null).toBe(shown.has(id) ? id : null);
     }
+  });
+
+  it.each(BROWSERS)("an epic's children, progress and timeline rows for %s (Phase 9 carry-over)", async (person) => {
+    const actor = actors[person];
+    const sees = IN_RESTRICTION.includes(person);
+    const { children } = await itemsModule.getItem(db(), actor, { id: epicId });
+    const rows = new Set(children!.rows.map((row) => row.id));
+    expect(rows.has(openChildId)).toBe(true);
+    expect(rows.has(restrictedChildId)).toBe(sees);
+    expect(children!.total).toBe(rows.size);
+    expect(children!.progress.items).toBe(rows.size);
+
+    const timeline = await timelineModule.getTimeline(db(), actor, {
+      projectKey,
+      view: { ...timelineView, open: [epicNumber] },
+    });
+    expect(timeline.epics.find((row) => row.id === epicId)?.children).toBe(rows.size);
+    expect(new Set(timeline.children.map((row) => row.id))).toEqual(rows);
+    const one = await timelineModule.getTimelineRow(db(), actor, {
+      projectKey,
+      view: { ...timelineView, open: [epicNumber] },
+      itemId: restrictedChildId,
+    });
+    expect(one.row?.id ?? null).toBe(sees ? restrictedChildId : null);
+
+    const { items } = await itemsModule.listProjectItems(db(), actor, {
+      projectKey,
+      sort: "key",
+      descending: false,
+      page: 1,
+    });
+    expect(items.some((item) => item.id === restrictedChildId)).toBe(sees);
   });
 
   it("an admin's restricted list never shows a summary", async () => {
@@ -864,6 +1016,12 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
     removeItemLink: (actor, id) => linksModule.removeItemLink(db(), actor, { itemId: id, linkId: randomUUID() }),
     setItemDates: (actor, id) =>
       timelineModule.setItemDates(db(), actor, { itemId: id, shown: staleDates, startDate: null, dueDate: null }),
+    setItemFieldValue: (actor, id) =>
+      fieldValuesModule.setItemFieldValue(db(), actor, { itemId: id, fieldId, shown: null, value: "x" }),
+    findFieldPeople: (actor, id) =>
+      fieldValuesModule.findFieldPeople(db(), actor, { projectId, itemId: id, query: "te" }),
+    "getItem: an epic's restricted child": (actor, id) =>
+      itemsModule.getItem(db(), actor, { id: id === restrictedId ? restrictedChildId : id }),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(

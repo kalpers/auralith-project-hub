@@ -23,9 +23,9 @@ export type ItemEvent = z.infer<typeof itemEventSchema>;
 
 /**
  * A change to a whole project that open screens show: a published workflow (Phase 6 D17), the
- * board's settings (Phase 7 D20), or its sprints (Phase 8 D18).
+ * board's settings (Phase 7 D20), its sprints (Phase 8 D18), or its custom fields (Phase 10 D19).
  */
-export const PROJECT_CHANGES = ["workflow", "board", "sprint"] as const;
+export const PROJECT_CHANGES = ["workflow", "board", "sprint", "fields"] as const;
 export const projectEventSchema = z.strictObject({
   projectId: z.uuid(),
   change: z.enum(PROJECT_CHANGES),

@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 
 import type { RichText as Document } from "@/modules/work-items/content";
+import type { FieldType } from "@/modules/fields/field-rules";
 import type { HistoryField } from "@/modules/work-items/item-rules";
 
 import { DateText, formatDay } from "./dates";
+import { LocalTime } from "./local-time";
 import { Empty, List } from "./fields";
 import { RichText } from "./rich-text";
 
@@ -16,9 +18,11 @@ export type HistoryEntry = {
   to: Value;
   occurredAt: Date;
   actorName: string;
+  /** A custom field row's field, by its current name (Phase 10 D10). */
+  customField?: { name: string; type: FieldType } | null;
 };
 
-const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "status-moved" | "link">, string> = {
+const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "restriction" | "status-moved" | "link" | "custom-field">, string> = {
   summary: "summary",
   description: "description",
   type: "type",
@@ -46,9 +50,30 @@ function shown(field: HistoryField, value: Value): ReactNode {
   return <q className="break-words">{String(value)}</q>;
 }
 
+/** A custom field's value in history (Phase 10 D10), by the field's type. */
+function shownCustom(type: FieldType | undefined, value: Value): ReactNode {
+  if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
+    return <span className="text-muted">none</span>;
+  }
+  if (type === "date" && typeof value === "string") return formatDay(value);
+  if (type === "date-time" && typeof value === "string") return <LocalTime value={value} />;
+  if (Array.isArray(value)) return value.join(", ");
+  return <q className="break-words">{String(value)}</q>;
+}
+
 /** What happened, in words. Restriction changes never say who is in it (D20). */
 function describe(entry: HistoryEntry): ReactNode {
   switch (entry.field) {
+    case "custom-field": {
+      const name = entry.customField?.name ?? "a field";
+      const type = entry.customField?.type;
+      if (type === "long-text") return <>changed {name}</>;
+      return (
+        <>
+          changed {name} from {shownCustom(type, entry.from)} to {shownCustom(type, entry.to)}
+        </>
+      );
+    }
     case "created":
       return "created the item";
     case "restriction":
@@ -96,14 +121,24 @@ export function ItemHistory({ entries }: { entries: HistoryEntry[] }) {
           <p className="text-xs text-muted">
             <DateText value={entry.occurredAt} time />
           </p>
-          {entry.field === "description" && entry.from && typeof entry.from === "object" && !Array.isArray(entry.from) && (
-            <details className="mt-1">
-              <summary className="cursor-pointer text-link">Earlier description</summary>
-              <div className="mt-1 rounded-md border border-line px-3 py-1">
-                <RichText doc={entry.from} names={{}} unknownName="someone" label="Earlier description" />
-              </div>
-            </details>
-          )}
+          {(entry.field === "description" || entry.customField?.type === "long-text") &&
+            entry.from &&
+            typeof entry.from === "object" &&
+            !Array.isArray(entry.from) && (
+              <details className="mt-1">
+                <summary className="cursor-pointer text-link">
+                  Earlier {entry.field === "description" ? "description" : entry.customField?.name}
+                </summary>
+                <div className="mt-1 rounded-md border border-line px-3 py-1">
+                  <RichText
+                    doc={entry.from}
+                    names={{}}
+                    unknownName="someone"
+                    label={`Earlier ${entry.field === "description" ? "description" : entry.customField?.name}`}
+                  />
+                </div>
+              </details>
+            )}
         </li>
       ))}
     </List>

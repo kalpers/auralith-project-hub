@@ -20,6 +20,9 @@ import { addItemLink } from "@/modules/work-items/links";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
 import { updateItemField } from "@/modules/work-items/work-items";
 import { getBoard, getBoardSettings, saveBoardSettings } from "@/modules/boards/boards";
+import { setItemFieldValue } from "@/modules/fields/field-values";
+import { changeField, createField } from "@/modules/fields/fields";
+import { setBoardCardFields, setProjectTypeFields } from "@/modules/fields/project-fields";
 import { getWorkflow, publishWorkflow } from "@/modules/workflows/workflows";
 import { moveCard } from "@/workflows/move-card";
 import { transitionItem } from "@/workflows/transition-item";
@@ -486,3 +489,57 @@ async function keyOf(): Promise<string> {
   const [row] = await db().select({ key: projects.key }).from(projects).where(eq(projects.id, projectId));
   return row.key;
 }
+
+describe("custom fields (Phase 10 D19)", () => {
+  it("tells readers of an item that a value changed, and nothing to those who can't see it", async () => {
+    await settle();
+    const organizationAdmin = await createUser({ admin: true });
+    const orgActor = await actorFor(organizationAdmin);
+    const { fieldId } = await createField(db(), orgActor, { name: `Live ${randomUUID().slice(0, 8)}`, type: "short-text", help: "" });
+    const taskType = await builtInTypeId("task");
+    // Fresh sessions, as earlier tests used up these people's streams.
+    const bobActor = await actorFor(bob.user);
+    const aliceActor = await actorFor(alice.user);
+    const projectList = listen(bobActor, { kind: "project", projectId });
+    const elsewhere = listen(bobActor, { kind: "project", projectId: randomUUID() });
+    await setProjectTypeFields(db(), admin.actor, {
+      projectId,
+      itemTypeId: taskType,
+      shown: [],
+      fields: [{ fieldId, required: false }],
+    });
+    await eventually(() => projectList.messages.length > 0, "the setup refresh");
+    await settle();
+    expect(projectList.messages).toEqual([{ type: "project.refresh" }]);
+
+    const open = await createTestItem(alice.actor, projectId);
+    const hidden = await createTestItem(alice.actor, projectId, {
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await eventually(() => projectList.messages.length > 1, "the create");
+    await settle();
+    const aliceList = listen(aliceActor, { kind: "project", projectId });
+    projectList.messages.length = 0;
+    await setItemFieldValue(db(), alice.actor, { itemId: open.itemId, fieldId, shown: null, value: "Seen" });
+    await setItemFieldValue(db(), alice.actor, { itemId: hidden.itemId, fieldId, shown: null, value: "Unseen" });
+    await eventually(() => aliceList.messages.length > 1, "both changes");
+    await settle();
+    expect(aliceList.messages).toEqual([
+      { type: "item.changed", itemId: open.itemId },
+      { type: "item.changed", itemId: hidden.itemId },
+    ]);
+    expect(projectList.messages).toEqual([{ type: "item.changed", itemId: open.itemId }]);
+
+    // Renaming the field refreshes every project using it, and card fields refresh the board.
+    projectList.messages.length = 0;
+    await changeField(db(), orgActor, { fieldId, name: `Live ${randomUUID().slice(0, 8)}`, help: "", expectedVersion: 1 });
+    await eventually(() => projectList.messages.length > 0, "the rename refresh");
+    await setBoardCardFields(db(), admin.actor, { projectId, shown: [], fieldIds: [fieldId] });
+    await eventually(() => projectList.messages.length > 1, "the card fields refresh");
+    await settle();
+    expect(projectList.messages).toEqual([{ type: "project.refresh" }, { type: "project.refresh" }]);
+    // A stream on a project nobody can see may be closed by a recheck, but hears nothing of these.
+    expect(elsewhere.messages.filter((message) => message.type !== "access.lost")).toEqual([]);
+    expect(JSON.stringify(aliceList.messages)).not.toContain("Seen");
+  });
+});

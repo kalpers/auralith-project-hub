@@ -589,7 +589,18 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
     permissions.has("items.create") && !onlyItemId
       ? {
           types: await tx
-            .select({ id: itemTypes.id, name: itemTypes.name, icon: itemTypes.icon })
+            .select({
+              id: itemTypes.id,
+              name: itemTypes.name,
+              icon: itemTypes.icon,
+              // A type with required custom fields is made in the full form (Phase 10 D15).
+              hasRequired: sql<boolean>`exists (
+                select 1 from project_item_type_fields p
+                join custom_fields f on f.id = p.field_id
+                where p.project_id = ${project.id} and p.item_type_id = ${itemTypes.id}
+                  and p.required and f.retired_at is null and f.type <> 'checkbox'
+              )`,
+            })
             .from(projectItemTypes)
             .innerJoin(itemTypes, eq(itemTypes.id, projectItemTypes.itemTypeId))
             .where(

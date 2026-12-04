@@ -25,11 +25,11 @@ import { PriorityLabel, TypeIcon } from "./item-icons";
 import { PersonPicker } from "./person-picker";
 import { RichText } from "./rich-text";
 
-type Message = { kind: "error" | "conflict"; text: string } | null;
+export type Message = { kind: "error" | "conflict"; text: string } | null;
 
-const CONFLICT =
+export const CONFLICT =
   "Someone else changed this field, so your change wasn't saved. Their value is shown now.";
-const CONFLICT_EDITING =
+export const CONFLICT_EDITING =
   "Someone else changed this field, so your change wasn't saved. Save again to replace their change, or cancel to keep it.";
 
 /** Saves one field with the value this screen last showed (2.9, D15). */
@@ -74,7 +74,7 @@ function useEditing<T>(field: EditableField, value: T) {
   return { baseline, setBaseline, editing, changedElsewhere };
 }
 
-function FieldMessage({ message }: { message: Message }) {
+export function FieldMessage({ message }: { message: Message }) {
   return (
     <div aria-live="polite">
       {message && (
@@ -91,7 +91,7 @@ function FieldMessage({ message }: { message: Message }) {
   );
 }
 
-function ChangedElsewhere({ show }: { show: boolean }) {
+export function ChangedElsewhere({ show }: { show: boolean }) {
   return show ? (
     <p className="mt-1">
       <Badge kind="warning">Changed by someone else</Badge>
@@ -99,7 +99,7 @@ function ChangedElsewhere({ show }: { show: boolean }) {
   ) : null;
 }
 
-function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -113,7 +113,7 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
   );
 }
 
-function SaveCancel({
+export function SaveCancel({
   pending,
   onSave,
   onCancel,

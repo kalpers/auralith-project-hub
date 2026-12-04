@@ -6,6 +6,7 @@ import {
   PROJECT_ROLES,
   PROJECT_TEMPLATES,
 } from "@/modules/permissions/project-permissions";
+import { FIELD_TYPES } from "@/modules/fields/field-rules";
 import { COMPLETION_DESTINATIONS } from "@/modules/sprints/sprint-rules";
 import { ITEM_LEVELS } from "@/modules/work-items/item-rules";
 
@@ -122,6 +123,21 @@ export const auditEventDefinitions = {
     nextSprintId: z.uuid().nullable(),
   }),
   "sprints.deleted": z.strictObject({ itemsMoved: count }),
+  // Custom fields (Phase 10 D20): the field is the target; its type and IDs only, never names, help
+  // text, option names or values.
+  "fields.created": z.strictObject({ type: z.enum(FIELD_TYPES) }),
+  "fields.changed": none,
+  "fields.options-changed": z.strictObject({ added: ids, renamed: ids, retired: ids, restored: ids, reordered: z.boolean() }),
+  "fields.retired": none,
+  "fields.restored": none,
+  "projects.fields-changed": z.strictObject({
+    itemTypeId: z.uuid(),
+    added: ids,
+    removed: ids,
+    required: ids,
+    reordered: z.boolean(),
+  }),
+  "boards.card-fields-changed": z.strictObject({ fieldIds: ids }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

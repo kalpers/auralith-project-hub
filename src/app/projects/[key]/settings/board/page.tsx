@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 
 import { BoardSettingsEditor } from "@/components/board-settings-editor";
-import { LinkButton, Notice } from "@/components/fields";
+import { ActionForm } from "@/components/action-form";
+import { LinkButton, Notice, Section, Select } from "@/components/fields";
+import { setBoardCardFieldsAction } from "@/app/items/field-actions";
+import { FIELD_TYPE_LABELS, MAX_CARD_FIELDS } from "@/modules/fields/field-rules";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { Page } from "@/components/signed-in-page";
 import { requirePageAccount } from "@/http/current-actor";
@@ -15,7 +18,7 @@ export const metadata: Metadata = { title: "Board settings" };
  */
 export default async function BoardSettingsPage({ params }: { params: Promise<{ key: string }> }) {
   const { actor } = await requirePageAccount();
-  const { project, settings } = await loadBoardSettingsPage(actor, pageKey((await params).key));
+  const { project, settings, cardFields } = await loadBoardSettingsPage(actor, pageKey((await params).key));
   const offStatuses = settings.statuses.length - new Set(settings.columns.flatMap((c) => c.statusIds)).size;
 
   return (
@@ -51,6 +54,36 @@ export default async function BoardSettingsPage({ params }: { params: Promise<{ 
         hideDoneAfterDays={settings.board.hideDoneAfterDays}
         backlogEnabled={settings.board.backlogEnabled}
       />
+      <Section title="Fields on cards">
+        <p className="text-sm text-muted">
+          Up to {MAX_CARD_FIELDS} custom fields this project uses, shown on cards that have a value.
+        </p>
+        {cardFields.choices.length === 0 ? (
+          <Notice kind="info">This project uses no custom fields yet. Choose some on the Fields tab.</Notice>
+        ) : (
+          <ActionForm action={setBoardCardFieldsAction} submit="Save card fields">
+            <input type="hidden" name="projectId" value={settings.project.id} />
+            {cardFields.chosen.map((id) => (
+              <input key={id} type="hidden" name="shownId" value={id} />
+            ))}
+            {Array.from({ length: MAX_CARD_FIELDS }, (_, index) => (
+              <Select
+                key={`${index}-${cardFields.chosen.join()}`}
+                label={`Card field ${index + 1}`}
+                name="fieldId"
+                defaultValue={cardFields.chosen[index] ?? ""}
+              >
+                <option value="">None</option>
+                {cardFields.choices.map((field) => (
+                  <option key={field.id} value={field.id}>
+                    {field.name} ({FIELD_TYPE_LABELS[field.type]})
+                  </option>
+                ))}
+              </Select>
+            ))}
+          </ActionForm>
+        )}
+      </Section>
     </Page>
   );
 }

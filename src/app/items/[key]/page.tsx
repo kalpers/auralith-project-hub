@@ -9,6 +9,7 @@ import {
   grantAccessRequestAction,
 } from "@/app/items/actions";
 import { ActionForm } from "@/components/action-form";
+import { CustomFieldRows } from "@/components/custom-fields";
 import { DateText } from "@/components/dates";
 import { Badge, Field, LinkButton, List, Section } from "@/components/fields";
 import {
@@ -345,6 +346,14 @@ export default async function ItemPage({
                 inherited={item.level === "subtask"}
               />
             )}
+            <CustomFieldRows
+              itemId={item.id}
+              projectId={item.project.id}
+              fields={item.customFields.fields}
+              people={item.customFields.people}
+              mentionNames={item.mentionNames}
+              mayEdit={mayEdit}
+            />
             <Detail label="Created">
               <span className="inline-block pt-1.5">
                 <DateText value={item.createdAt} time />

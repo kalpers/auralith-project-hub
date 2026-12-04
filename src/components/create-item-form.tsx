@@ -8,6 +8,7 @@ import { createItemAction } from "@/app/items/actions";
 import { DEFAULT_PRIORITY, MAX_SUMMARY } from "@/modules/work-items/item-rules";
 
 import { ActionForm } from "./action-form";
+import { CreateFormFields, type CustomField } from "./custom-fields";
 import { isEmptyDoc, RichTextEditor } from "./editor/rich-text-editor";
 import { Checkbox, Field, Select } from "./fields";
 import { PersonPicker, type PickedPerson } from "./person-picker";
@@ -31,6 +32,8 @@ export function CreateItemForm({
   mayRestrict,
   estimateUnit,
   epics = [],
+  fields = {},
+  summary = "",
 }: {
   projectId: string;
   parentId: string | null;
@@ -43,6 +46,10 @@ export function CreateItemForm({
   mayRestrict: boolean;
   estimateUnit: "points" | "hours";
   epics?: EpicOption[];
+  /** Custom fields by type ID (Phase 10 D17). */
+  fields?: Record<string, Omit<CustomField, "value">[]>;
+  /** Carried over from the backlog's inline create (Phase 10 D15). */
+  summary?: string;
 }) {
   const [typeId, setTypeId] = useState(types[0]?.id ?? "");
   const choosesEpic = !parentId && epics.length > 0 && types.find((type) => type.id === typeId)?.level !== "epic";
@@ -64,7 +71,7 @@ export function CreateItemForm({
           </option>
         ))}
       </Select>
-      <Field label="Summary" name="summary" maxLength={MAX_SUMMARY} />
+      <Field label="Summary" name="summary" maxLength={MAX_SUMMARY} defaultValue={summary} />
       <div className="w-full">
         <p id="new-description" className="mb-1 text-sm font-medium">
           Description
@@ -93,6 +100,11 @@ export function CreateItemForm({
           ))}
         </Select>
       )}
+      <CreateFormFields
+        key={typeId}
+        projectId={projectId}
+        fields={(fields[typeId] ?? []).map((field) => ({ ...field, value: null }))}
+      />
       <Select label="Priority" name="priorityId" defaultValue={medium?.id}>
         {priorities.map((priority) => (
           <option key={priority.id} value={priority.id}>

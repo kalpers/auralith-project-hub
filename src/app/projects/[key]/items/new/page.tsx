@@ -20,11 +20,15 @@ export default async function CreateItemPage({
   searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ parent?: string | string[] }>;
+  searchParams: Promise<{ parent?: string | string[]; summary?: string | string[]; type?: string | string[] }>;
 }) {
   const { actor } = await requirePageAccount();
   const key = pageKey((await params).key);
-  const parentKey = pageText((await searchParams).parent, 40);
+  const query = await searchParams;
+  const parentKey = pageText(query.parent, 40);
+  // From the backlog's inline create, when the type has required fields (Phase 10 D15).
+  const summary = pageText(query.summary, 255);
+  const typeId = pageText(query.type, 36);
   const { project, options } = await loadCreateItemPage(actor, key, parentKey);
   const { parent } = options;
   const subtask = parent?.level === "standard";
@@ -65,7 +69,12 @@ export default async function CreateItemPage({
           parentLevel={parent?.level ?? null}
           epics={options.epics}
           requestKey={randomUUID()}
-          types={options.types}
+          types={
+            // The type chosen inline comes first, so the form opens on it.
+            [...options.types].sort((a, b) => Number(b.id === typeId) - Number(a.id === typeId))
+          }
+          fields={options.fields}
+          summary={summary}
           priorities={options.priorities}
           mayAssign={options.mayAssign}
           mayRestrict={options.mayRestrict}

@@ -14,6 +14,7 @@ const NEW_PASSWORD = "another good passphrase";
 const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/": "signed in",
   "/account": "signed in",
+  "/admin/fields": "admin",
   "/admin/groups": "admin",
   "/admin/item-types": "admin",
   "/admin/settings": "admin",
@@ -30,6 +31,7 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/projects/[key]/items/new": "signed in",
   "/projects/[key]/settings": "signed in",
   "/projects/[key]/settings/board": "signed in",
+  "/projects/[key]/settings/fields": "signed in",
   "/projects/[key]/settings/item-types": "signed in",
   "/projects/[key]/settings/requests": "signed in",
   "/projects/[key]/settings/restricted": "signed in",

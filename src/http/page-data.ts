@@ -5,6 +5,8 @@ import { getDatabase } from "@/db";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { getGroup, listOrganizationGroups, listSbuGroups } from "@/modules/groups/groups";
 import { searchPeople } from "@/modules/organization/people";
+import { listFields } from "@/modules/fields/fields";
+import { getBoardCardFields, getProjectFieldSetup } from "@/modules/fields/project-fields";
 import { getSettings } from "@/modules/organization/settings";
 import { getUser, listUsers } from "@/modules/organization/users";
 import type { Actor } from "@/modules/permissions/authorize";
@@ -214,6 +216,16 @@ export const loadAccessRequestsPage = (actor: Actor, key: string) =>
 export const loadItemTypesPage = (actor: Actor) =>
   loadForPage(() => listItemTypes(getDatabase(), actor));
 
+/** The organization's custom fields, for organization admins (Phase 10 D18). */
+export const loadFieldsPage = (actor: Actor) => loadForPage(() => listFields(getDatabase(), actor));
+
+/** A project's custom field setup per item type, for people who administer it (Phase 10 D12). */
+export const loadProjectFieldsPage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    const project = await administeredProject(actor, key);
+    return { project, setup: await getProjectFieldSetup(getDatabase(), actor, project.id) };
+  });
+
 export const loadWorkflowPage = (actor: Actor, key: string) =>
   loadForPage(() => getWorkflow(getDatabase(), actor, { projectKey: key }));
 
@@ -226,7 +238,11 @@ export const loadBoardPage = (actor: Actor, key: string, view: ReturnType<typeof
 export const loadBoardSettingsPage = (actor: Actor, key: string) =>
   loadForPage(async () => {
     const project = await administeredProject(actor, key);
-    return { project, settings: await getBoardSettings(getDatabase(), actor, { projectKey: key }) };
+    return {
+      project,
+      settings: await getBoardSettings(getDatabase(), actor, { projectKey: key }),
+      cardFields: await getBoardCardFields(getDatabase(), actor, project.id),
+    };
   });
 
 /** Whether a project's sidebar links to a backlog (Phase 8 D19). False when it can't be browsed. */

@@ -38,6 +38,8 @@ import {
 import { lockRanks, rankForNewItem } from "@/modules/boards/item-ranks";
 import { lockSprintForPlanning, plannableSprints } from "@/modules/sprints/sprints";
 import { announceItemChange } from "@/modules/live-updates/live-events";
+import { createFormFields, historyNames, itemFieldsView, writeNewItemFields } from "@/modules/fields/field-values";
+import type { FieldValue } from "@/modules/fields/field-rules";
 import {
   missingFields,
   transitionLabel,
@@ -226,15 +228,18 @@ export async function getCreateItemOptions(
       };
     }
     const subtask = parent?.level === "standard";
+    // With no parent, epics can be made too (6.1).
+    const types = subtask
+      ? await enabledTypes(tx, project.id, "subtask")
+      : (await enabledTypes(tx, project.id)).filter(
+          (type) => type.level === "standard" || (type.level === "epic" && !parent),
+        );
     return {
       project: { id: project.id, key: project.key, estimateUnit: project.estimateUnit },
       parent,
-      // With no parent, epics can be made too (6.1).
-      types: subtask
-        ? await enabledTypes(tx, project.id, "subtask")
-        : (await enabledTypes(tx, project.id)).filter(
-            (type) => type.level === "standard" || (type.level === "epic" && !parent),
-          ),
+      types,
+      /** Custom fields per type, for the form to redraw when the type changes (Phase 10 D17). */
+      fields: await createFormFields(tx, project.id, types.map((type) => type.id)),
       priorities: await priorityList(tx, project.organizationId),
       /** Epics a new standard item can join (D6). */
       epics: subtask ? [] : await listEpicChoices(tx, user.id, project.id),
@@ -261,6 +266,8 @@ export type CreateItemInput = {
   restriction: RestrictionMembers | null;
   /** In the project's unit (Phase 8 D14). */
   estimate?: number | string | null;
+  /** Custom field values by field ID (Phase 10 D14, D17). Left out, none; required ones must be given. */
+  fields?: Record<string, unknown>;
   /** A planned or active sprint to start in, from the backlog (Phase 8 D13). Needs "edit items". */
   sprintId?: string | null;
   requestKey: string;
@@ -430,6 +437,8 @@ export async function createItem(
           const members = await checkRestrictionMembers(tx, project, user.id, input.restriction);
           await writeRestriction(tx, item, user.id, members);
         }
+        // After the restriction, so people chosen in fields must be able to see the item (Phase 10 D8).
+        await writeNewItemFields(tx, item, input.fields ?? {});
         // After the restriction, so the assignee must be able to see the item (D6).
         if (input.assigneeUserId) {
           await assertAssignable(tx, item.id, input.assigneeUserId);
@@ -588,6 +597,11 @@ export async function getItem(
     const plansSprint = project.template === "scrum" && level === "standard";
     // C6: the person who set the restriction answers requests for it, if they can still edit.
     const answersRequests = mayEdit && restriction?.setByUserId === user.id && level === "standard";
+    // Custom fields active on the item's type, with their values (Phase 10 D11, D17).
+    const custom = await itemFieldsView(tx, item);
+    const richValues = custom.fields.flatMap((field) =>
+      field.type === "long-text" && field.value ? [field.value as RichText] : [],
+    );
     return {
       id: item.id,
       key: formatItemKey(project.key, item.number),
@@ -602,7 +616,10 @@ export async function getItem(
       level,
       summary: item.summary,
       description,
-      mentionNames: await namesOf(tx, item.organizationId, mentionedUserIds(description)),
+      mentionNames: await namesOf(tx, item.organizationId, [
+        ...new Set([description, ...richValues].flatMap((doc) => mentionedUserIds(doc))),
+      ]),
+      customFields: custom,
       type: { id: row.typeId, name: row.typeName, icon: row.typeIcon },
       priority: { id: row.priorityId, name: row.priorityName, rank: row.priorityRank },
       assignee: item.assigneeUserId
@@ -733,6 +750,9 @@ type HistoryValue = string | string[] | boolean | RichText | null;
 /** What a `link` history row holds, from its item's side (Phase 9 D12). IDs only. */
 export type LinkHistoryValue = { linkTypeId: string; itemId: string; outward: boolean };
 
+/** What a `custom-field` history row holds (Phase 10 D10): the field's ID and the stored value. */
+export type CustomHistoryValue = { fieldId: string; value: FieldValue };
+
 /** An item's history, newest first, for anyone who can view it (9.3, D20). */
 export async function listItemHistory(database: Database, actor: Actor | null, itemId: string) {
   return withTransaction(database, async (tx) => {
@@ -848,7 +868,41 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
       }
       return false;
     };
+    // Custom fields by their current names, options and people by theirs (Phase 10 D10).
+    const customRows = rows.filter((row) => row.field === "custom-field");
+    const customValues = customRows
+      .flatMap((row) => [row.from, row.to])
+      .filter((value): value is CustomHistoryValue => typeof value === "object" && value !== null);
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const custom = await historyNames(
+      tx,
+      customValues.map((value) => value.fieldId),
+      customValues.flatMap((value) =>
+        (Array.isArray(value.value) ? value.value : [value.value]).filter(
+          (id): id is string => typeof id === "string" && UUID.test(id),
+        ),
+      ),
+    );
+    const showCustom = (value: unknown): HistoryValue => {
+      if (value === null || value === undefined) return null;
+      const { fieldId, value: stored } = value as CustomHistoryValue;
+      const type = custom.fields.get(fieldId)?.type;
+      if (stored === null) return type === "checkbox" ? "No" : null;
+      switch (type) {
+        case "checkbox":
+          return "Yes";
+        case "single-choice":
+        case "multiple-choice":
+          return (Array.isArray(stored) ? stored : [stored as string]).map((id) => custom.options[id] ?? "");
+        case "person":
+        case "people":
+          return (Array.isArray(stored) ? stored : [stored as string]).map((id) => custom.people[id] ?? "");
+        default:
+          return stored as HistoryValue;
+      }
+    };
     const show = (field: string, value: unknown): HistoryValue => {
+      if (field === "custom-field") return showCustom(value);
       if (value === null || value === undefined) return null;
       if (field === "parent") return shownItems.get(value as string)?.key ?? "";
       if (field === "link") {
@@ -868,11 +922,18 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
     };
     return rows
       .filter((row) => !hidesItem(row))
-      .map((row) => ({
-        ...row,
-        from: show(row.field, row.from),
-        to: show(row.field, row.to),
-      }));
+      .map((row) => {
+        const fieldId =
+          row.field === "custom-field" ? ((row.to ?? row.from) as CustomHistoryValue | null)?.fieldId : undefined;
+        const definition = fieldId ? custom.fields.get(fieldId) : undefined;
+        return {
+          ...row,
+          from: show(row.field, row.from),
+          to: show(row.field, row.to),
+          /** A custom field row's field, by its current name (Phase 10 D10). */
+          customField: definition ? { name: definition.name, type: definition.type } : null,
+        };
+      });
   });
 }
 

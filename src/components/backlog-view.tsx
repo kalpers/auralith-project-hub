@@ -384,6 +384,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
                   (section.id === BACKLOG || mayEdit) && (
                     <InlineCreate
                       projectId={backlog.project.id}
+                      projectKey={backlog.project.key}
                       sectionName={section.title}
                       sprintId={scrum && section.id !== BACKLOG ? section.id : null}
                       types={backlog.create.types}
@@ -1008,15 +1009,17 @@ function SelectionBar({
 /** A type and summary, made at the bottom of a section (D13). */
 function InlineCreate({
   projectId,
+  projectKey,
   sectionName,
   sprintId,
   types,
   priorityId,
 }: {
   projectId: string;
+  projectKey: string;
   sectionName: string;
   sprintId: string | null;
-  types: { id: string; name: string }[];
+  types: { id: string; name: string; hasRequired: boolean }[];
   priorityId: string;
 }) {
   const router = useRouter();
@@ -1077,12 +1080,26 @@ function InlineCreate({
           className={`mt-1 py-1 ${inputClass}`}
         />
       </label>
-      <button type="submit" disabled={pending} className={buttonClass("primary")}>
-        Create
-      </button>
+      {types.find((option) => option.id === type)?.hasRequired ? (
+        <Link
+          href={`/projects/${projectKey}/items/new?type=${type}&summary=${encodeURIComponent(summary)}`}
+          className={buttonClass("primary")}
+        >
+          Open the full form
+        </Link>
+      ) : (
+        <button type="submit" disabled={pending} className={buttonClass("primary")}>
+          Create
+        </button>
+      )}
       <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(false)}>
         Done
       </button>
+      {types.find((option) => option.id === type)?.hasRequired && (
+        <p className="w-full text-sm text-muted">
+          This type has required fields, so it is created in the full form.
+        </p>
+      )}
       {problem && (
         <p role="alert" className="w-full rounded-md border-l-4 border-danger bg-danger-soft px-3 py-2 text-sm">
           {problem}

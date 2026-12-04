@@ -5,6 +5,7 @@ import { Badge } from "./fields";
 const TABS = [
   { path: "", label: "Details and access" },
   { path: "/item-types", label: "Item types" },
+  { path: "/fields", label: "Fields" },
   { path: "/board", label: "Board" },
   { path: "/restricted", label: "Restricted items" },
   { path: "/requests", label: "Requests" },
