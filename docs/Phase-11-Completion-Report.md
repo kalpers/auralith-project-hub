@@ -1,6 +1,6 @@
 # Phase 11 Completion Report
 
-**Status: implemented, awaiting owner review. Not committed; CI not run.**
+**Status: implemented, awaiting owner review. The first CI run failed on a backlog test's timing (see CI below); the fix is not yet pushed.**
 
 ## Summary
 
@@ -110,7 +110,7 @@ Reviewed and applied to the development database with `npm run db:migrate`. `pha
 | Atlassian names, icons, colors or copy | None in `src/`. Icons are Lucide's `Paperclip`, `FileText`, `Trash2`, `X` and `Image` |
 | Rules in `CLAUDE.md` | No `process.env` outside `src/config/`, and no Drizzle or `@/db` imports in `src/components`. The three routes only call modules |
 | Secrets | None in the changed and new files. The S3 gateway's keys (`auralith` and `local_test_only`) are test-only, local and also in Compose and CI, as in the Knowledge Hub |
-| CI | Not run; the owner pushes. The workflow now starts the S3 gateway before the tests |
+| CI | First run: 70 passed, 1 failed, 3 not run. The failure was in `backlog.spec.ts` (Phase 8), not in Phase 11 code. The test dragged a row while the previous move was still being saved. Once saved, the selection bar closed and moved the rows up mid-drag, so the drop missed. The test now waits for the "moved to" message and for the selection bar to close, and retries the drag until the row stays in the sprint. Locally: the spec passed 4 runs out of 4, and the full browser suite on the production build passed (74 of 74). The second CI run is still pending. The workflow now starts the S3 gateway before the tests |
 
 ## Tests executed
 

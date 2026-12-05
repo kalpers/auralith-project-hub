@@ -126,10 +126,20 @@ test("an admin plans a sprint by menu, selection and dragging, and others see it
   });
   await admin.getByRole("group", { name: "Selected items" }).getByRole("button", { name: "Move" }).click();
   await expect(section(admin, sprintName()).locator(row(admin, key(3)))).toBeVisible();
+  // The row moves on screen at once; the move is saved once the backlog says so, and the
+  // selection bar then closes, shifting the rows up. Drag only after that.
+  await expect(admin.getByText(`${key(3)} moved to ${sprintName()}.`)).toBeAttached();
+  await expect(admin.getByRole("group", { name: "Selected items" })).toHaveCount(0);
+  await expect(section(second, sprintName()).locator(row(second, key(3)))).toBeVisible(LIVE);
 
-  // By dragging a row onto the sprint.
-  await drag(admin, key(1), sprintName());
-  await expect(section(admin, sprintName()).locator(row(admin, key(1)))).toBeVisible();
+  // By dragging a row onto the sprint. A page refresh from the last move can still land
+  // mid-drag, so the drag is retried until the row stays in the sprint.
+  await expect(async () => {
+    if ((await section(admin, sprintName()).locator(row(admin, key(1))).count()) === 0) {
+      await drag(admin, key(1), sprintName());
+    }
+    await expect(section(admin, sprintName()).locator(row(admin, key(1)))).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(section(admin, "Backlog")).toContainText("The backlog is empty.");
   await expect(section(second, sprintName()).getByTestId("backlog-row")).toHaveCount(3, LIVE);
 
