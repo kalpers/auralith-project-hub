@@ -333,10 +333,14 @@ describe("boards (Phase 7 D20)", () => {
     });
     await eventually(() => bobBoard.messages.length >= 2, "the moves");
     await settle();
-    expect(bobBoard.messages).toEqual([
-      { type: "item.changed", itemId: a.itemId },
-      { type: "item.changed", itemId: b.itemId },
-    ]);
+    // Each event's access is checked on its own before delivery, so either may arrive first.
+    expect(bobBoard.messages).toHaveLength(2);
+    expect(bobBoard.messages).toEqual(
+      expect.arrayContaining([
+        { type: "item.changed", itemId: a.itemId },
+        { type: "item.changed", itemId: b.itemId },
+      ]),
+    );
   });
 
   it("tells the project's open screens to refresh when the board's settings change, with no IDs", async () => {
@@ -524,10 +528,14 @@ describe("custom fields (Phase 10 D19)", () => {
     await setItemFieldValue(db(), alice.actor, { itemId: hidden.itemId, fieldId, shown: null, value: "Unseen" });
     await eventually(() => aliceList.messages.length > 1, "both changes");
     await settle();
-    expect(aliceList.messages).toEqual([
-      { type: "item.changed", itemId: open.itemId },
-      { type: "item.changed", itemId: hidden.itemId },
-    ]);
+    // Each event's access is checked on its own before delivery, so either may arrive first.
+    expect(aliceList.messages).toHaveLength(2);
+    expect(aliceList.messages).toEqual(
+      expect.arrayContaining([
+        { type: "item.changed", itemId: open.itemId },
+        { type: "item.changed", itemId: hidden.itemId },
+      ]),
+    );
     expect(projectList.messages).toEqual([{ type: "item.changed", itemId: open.itemId }]);
 
     // Renaming the field refreshes every project using it, and card fields refresh the board.
