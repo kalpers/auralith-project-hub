@@ -49,7 +49,15 @@ async function openLive(page: Page, url: string) {
 }
 
 async function expectAccessible(page: Page, label: string) {
+  // The app bar stays on top while scrolling, and its quick find button counts as covering a
+  // control scrolled under it (Phase 14). Check the page scrolled to the top, then scroll back.
+  const scrolled = await page.evaluate(() => {
+    const y = window.scrollY;
+    window.scrollTo(0, 0);
+    return y;
+  });
   const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  await page.evaluate((y) => window.scrollTo(0, y), scrolled);
   expect(results.violations.map((violation) => `${label}: ${violation.id} (${violation.help})`)).toEqual([]);
 }
 

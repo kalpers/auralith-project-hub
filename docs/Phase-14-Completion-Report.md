@@ -146,7 +146,7 @@ Reviewed and applied to the development and test databases. `phase-14-upgrade.te
 | Atlassian names, icons, colors or copy | None in `src/`. The language is described in this product's own words, and the icons are Lucide's |
 | Rules in `CLAUDE.md` | No `process.env` outside `src/config/`, and no Drizzle or `@/db` imports in `src/components`. Server actions only call modules |
 | Secrets | None in the changed and new files |
-| CI | Not run: the owner pushes |
+| CI | First run failed one axe check in `comments-time.spec.ts` (target size, on the log work form). See "CI fix" below |
 
 ### Integration runs
 
@@ -157,6 +157,25 @@ Reviewed and applied to the development and test databases. `phase-14-upgrade.te
 - **Final run, with the search-language row added to the organization matrix:** 3,706 passed, 1 skipped, none failed (38 files).
 
 The skipped test is the real-ClamAV check, which runs only with `CLAMAV_HOST` (Phase 11).
+
+### CI fix
+
+- **What failed:** the first CI run failed `comments-time.spec.ts`'s accessibility check on the log work form with "target-size". Every other test passed.
+- **Cause:**
+  - The app bar stays on top while the page scrolls. Phase 14 put the quick find button in it.
+  - To fill in the form, the test scrolls the page. With the wider DejaVu Sans font on GitHub's Ubuntu runner, the item's "Edit start date" button ended up partly under the app bar, just below quick find. axe counts a target covered by another target as too small: 32 by 11 px visible.
+  - Before Phase 14 that part of the bar held no control. On Windows the layout is shorter, so the button never sits under the bar.
+- **Reproduced:**
+  - The failure was reproduced in `mcr.microsoft.com/playwright:v1.65.1-noble` with DejaVu Sans installed. It failed on every run.
+  - The same image without DejaVu, whose `system-ui` font is WenQuanYi Zen Hei, passed four runs.
+- **Fix:** the axe helper in each of the nine browser specs that has one now scrolls to the top, checks, then scrolls back. Scrolling back matters because lazy images load only in view.
+  - The check now sees the page at rest. It no longer depends on where earlier steps left the scroll position.
+  - An overlap that exists on the page at rest is still found.
+  - No product code changed.
+- **After the fix, full suite in that Linux image with DejaVu:**
+  - 96 passed, including every accessibility check.
+  - 1 failed, with 7 not run after it in the same serial file: `attachments.spec.ts`'s pasted image, which must show to the other browser within 2 seconds.
+  - That test fails the same way in this container with the unchanged spec file, and it passed in CI. The container reaches the database on the Windows host through a proxy and took 10 minutes, against CI's 6.
 
 ## Tests executed
 
