@@ -1,6 +1,6 @@
 # Phase 13 Completion Report
 
-**Status: built and validated; awaiting owner review.**
+**Status: accepted by the owner on 2026-12-05 (`53db4fa`, CI passed).**
 
 ## Summary
 
