@@ -1,6 +1,6 @@
 # Phase 14 Completion Report
 
-**Status: waiting for owner review.**
+**Status: accepted by the owner on 2026-12-06 (`0a472be`, CI fix `d056174`, CI passed).**
 
 ## Summary
 
