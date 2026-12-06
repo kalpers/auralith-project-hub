@@ -29,6 +29,14 @@ function isRetryable(error: unknown): boolean {
 }
 
 /**
+ * Runs work in a savepoint of the caller's transaction: if it throws, only its own changes roll
+ * back and the error is passed on. For a job that applies one batch item by item (Phase 14 D27).
+ */
+export async function withSavepoint<T>(tx: Transaction, work: (savepoint: Transaction) => Promise<T>): Promise<T> {
+  return (tx as DrizzleTransaction).transaction((savepoint) => work(savepoint));
+}
+
+/**
  * Runs work in one read committed transaction, retrying serialization failures and deadlocks.
  * Work may run more than once, so it must make no network calls or other outside changes.
  */

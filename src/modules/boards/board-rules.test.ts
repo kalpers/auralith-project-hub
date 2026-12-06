@@ -131,21 +131,27 @@ describe("what a board shows (D17, D18)", () => {
   });
 
   it("reads lanes, filters and card counts from the address, falling back to the defaults", () => {
-    expect(parseBoardView({})).toEqual({ lanes: "none", filters: [], cards: CARDS_PER_COLUMN });
+    expect(parseBoardView({})).toEqual({ lanes: "none", filters: [], saved: [], cards: CARDS_PER_COLUMN });
     expect(parseBoardView({ lanes: "assignee", filter: "recent,mine,bogus", cards: "200" })).toEqual({
       lanes: "assignee",
       filters: ["mine", "recent"],
+      saved: [],
       cards: 200,
     });
     // Epic lanes since Phase 9 (D18).
     expect(parseBoardView({ lanes: "epic", filter: ["mine"], cards: "150" })).toEqual({
       lanes: "epic",
       filters: ["mine"],
+      saved: [],
       cards: 200,
     });
     expect(parseBoardView({ lanes: "sprint" }).lanes).toBe("none");
     expect(parseBoardView({ cards: "9999" }).cards).toBe(MAX_CARDS_PER_COLUMN);
     expect(parseBoardView({ cards: "-1" }).cards).toBe(CARDS_PER_COLUMN);
+    // Saved quick filters (Phase 14 D22): IDs only, no repeats, at most six.
+    const ids = Array.from({ length: 8 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`);
+    expect(parseBoardView({ saved: `${ids[0]},nonsense,${ids[0].toUpperCase()},${ids[1]}` }).saved).toEqual([ids[0], ids[1]]);
+    expect(parseBoardView({ saved: ids.join(",") }).saved).toHaveLength(6);
   });
 });
 

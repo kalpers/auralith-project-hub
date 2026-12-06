@@ -38,6 +38,8 @@ export const notificationEventDefinitions = {
   "notifications.access-requested": z.strictObject({ requestId: z.uuid() }),
   "notifications.restriction-removed": z.strictObject({ itemId: z.uuid(), actorUserId: z.uuid() }),
   "notifications.email-due": z.strictObject({ notificationId: z.uuid() }),
+  // A finished bulk edit: one notice per person for all of it (Phase 14 C5).
+  "notifications.bulk-changed": z.strictObject({ jobId: z.uuid(), actorUserId: z.uuid() }),
 };
 
 /** Events that make notices, as opposed to sending email. */
@@ -47,6 +49,7 @@ export const ANNOUNCE_EVENTS = [
   "notifications.sprint-changed",
   "notifications.access-requested",
   "notifications.restriction-removed",
+  "notifications.bulk-changed",
 ] as const;
 
 type Org = { organizationId: string };
@@ -111,6 +114,17 @@ export async function announceRestrictionRemoved(
   });
 }
 
+export async function announceBulkChanged(
+  tx: Transaction,
+  job: Org & { jobId: string; actorUserId: string },
+): Promise<void> {
+  await writeOutboxEvent(tx, notificationEventDefinitions, {
+    organizationId: job.organizationId,
+    event: "notifications.bulk-changed",
+    payload: { jobId: job.jobId, actorUserId: job.actorUserId },
+  });
+}
+
 /** Queues a notice's email. Its row says when it is due. */
 async function queueEmail(tx: Transaction, notice: Org & { id: string }, delaySeconds: number): Promise<void> {
   await writeOutboxEvent(tx, notificationEventDefinitions, {
@@ -133,6 +147,7 @@ export type NewNotification = {
   actorUserId: string | null;
   commentId?: string | null;
   accessRequestId?: string | null;
+  bulkJobId?: string | null;
   fields?: string[];
   dueDate?: string | null;
   sourceEventId?: string | null;

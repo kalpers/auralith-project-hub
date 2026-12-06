@@ -9,7 +9,7 @@ import { withTransaction, type Transaction } from "@/infrastructure/transactions
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
 import { requireItemPermission, type AuthorizedItem } from "@/modules/permissions/item-access";
-import { writeHistory, type HistoryEntry } from "@/modules/work-items/history";
+import { writeHistory, type HistoryEntry, type HistoryNotice } from "@/modules/work-items/history";
 import {
   DEFAULT_RESOLUTION_RANK,
   findTransition,
@@ -90,6 +90,8 @@ export async function applyTransition(
   tx: Transaction,
   authorized: AuthorizedItem,
   input: Pick<TransitionInput, "shownStatusId" | "toStatusId" | "resolutionId">,
+  /** Bulk edit tells people once for the whole edit instead (Phase 14 C5). */
+  notice: HistoryNotice = {},
 ): Promise<void> {
   const { user, item, project, permissions } = authorized;
   if (item.statusId !== input.shownStatusId) {
@@ -147,7 +149,7 @@ export async function applyTransition(
   if (resolutionId !== item.resolutionId) {
     entries.push({ field: "resolution", from: item.resolutionId, to: resolutionId });
   }
-  await writeHistory(tx, item, user.id, entries);
+  await writeHistory(tx, item, user.id, entries, notice);
   await announceItemChange(tx, {
     projectId: project.id,
     itemId: item.id,

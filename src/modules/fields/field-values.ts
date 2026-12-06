@@ -14,10 +14,10 @@ import { withTransaction, type Transaction } from "@/infrastructure/transactions
 import { settleImages } from "@/modules/files/attachments";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import type { Actor } from "@/modules/permissions/authorize";
-import { holdsOnItem, requireItemPermission } from "@/modules/permissions/item-access";
+import { holdsOnItem, requireItemPermission, type AuthorizedItem } from "@/modules/permissions/item-access";
 import { holdsOnProject, requireProjectPermission } from "@/modules/permissions/project-access";
 import { CONTENT_SCHEMA, readRichText, type RichText } from "@/modules/work-items/content";
-import { writeHistory } from "@/modules/work-items/history";
+import { writeHistory, type HistoryEntry } from "@/modules/work-items/history";
 
 import {
   cardText,
@@ -342,17 +342,37 @@ export async function setItemFieldValue(
   input: { itemId: string; fieldId: string; shown: unknown; value: unknown },
 ): Promise<FieldValueSaveResult> {
   return withTransaction(database, async (tx) => {
-    const { user, item, project, permissions } = await requireItemPermission(
-      tx,
-      actor,
-      { id: input.itemId },
-      "items.edit",
-      { lock: true },
-    );
+    const authorized = await requireItemPermission(tx, actor, { id: input.itemId }, "items.edit", { lock: true });
+    const { user, item, project } = authorized;
     const field = (await activeFields(tx, project.id, item.itemTypeId)).find((f) => f.id === input.fieldId);
     if (!field) throw new AppError("validation_failed");
     const current = (await readFieldValues(tx, [item.id], [field.id])).get(item.id)?.[field.id] ?? null;
     if (!sameValue(field.type, input.shown, current)) return { outcome: "conflict", current };
+    const { entry, imagesLeftOut } = await changeCustomFieldValue(tx, authorized, field, current, input.value);
+    if (entry) {
+      await writeHistory(tx, item, user.id, [entry]);
+      await announceItemChange(tx, { projectId: project.id, itemId: item.id, parentId: item.parentId, change: "updated" });
+    }
+    return { outcome: "saved" as const, ...(imagesLeftOut > 0 && { imagesLeftOut }) };
+  });
+}
+
+/**
+ * Checks and writes one custom field of an item locked and authorized with "edit items", with the
+ * field active on its type, as a save on the item screen does. Returns its history entry, or null
+ * when nothing changed. The caller writes history and announces it. Bulk edit uses it too (Phase 14
+ * D27).
+ */
+export async function changeCustomFieldValue(
+  tx: Transaction,
+  authorized: AuthorizedItem,
+  field: ActiveField,
+  current: FieldValue,
+  value: unknown,
+): Promise<{ entry: HistoryEntry | null; imagesLeftOut: number }> {
+  const { user, item, permissions } = authorized;
+  const input = { value };
+  {
     let next = parseFieldValue(field.type, input.value);
     if (next === undefined) throw new AppError("validation_failed");
     let imagesLeftOut = 0;
@@ -361,21 +381,21 @@ export async function setItemFieldValue(
       next = settled.doc;
       imagesLeftOut = settled.leftOut;
     }
-    const saved = { outcome: "saved" as const, ...(imagesLeftOut > 0 && { imagesLeftOut }) };
     if (next === null && field.required && field.type !== "checkbox") throw new AppError("validation_failed");
-    if (sameValue(field.type, next, current)) return saved;
+    if (sameValue(field.type, next, current)) return { entry: null, imagesLeftOut };
     await checkReferences(tx, field, next, current, { itemId: item.id });
     await writeFieldValue(tx, item, field, next);
     await tx
       .update(workItems)
       .set({ version: sql`${workItems.version} + 1`, updatedAt: sql`now()` })
       .where(eq(workItems.id, item.id));
-    await writeHistory(tx, item, user.id, [
-      { field: "custom-field", from: { fieldId: field.id, value: current }, to: { fieldId: field.id, value: next } },
-    ]);
-    await announceItemChange(tx, { projectId: project.id, itemId: item.id, parentId: item.parentId, change: "updated" });
-    return saved;
-  });
+    const entry: HistoryEntry = {
+      field: "custom-field",
+      from: { fieldId: field.id, value: current },
+      to: { fieldId: field.id, value: next },
+    };
+    return { entry, imagesLeftOut };
+  }
 }
 
 /** A search text as a `like` pattern, or null when it is too short. */

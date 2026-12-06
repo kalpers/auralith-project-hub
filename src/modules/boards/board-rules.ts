@@ -223,12 +223,21 @@ export function overLimit(count: number, limit: number | null): boolean {
   return limit !== null && count > limit;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Saved filters chosen as quick filters, by ID, from an address (Phase 14 D22). At most 6. */
+export function parseSavedQuickFilters(input: string | string[] | undefined): string[] {
+  const raw = Array.isArray(input) ? input : input ? input.split(",") : [];
+  return [...new Set(raw.map((value) => value.trim().toLowerCase()).filter((value) => UUID.test(value)))].slice(0, 6);
+}
+
 /** What a board looks like in its address (D17): unknown values fall back to the defaults. */
 export function parseBoardView(query: {
   lanes?: string | string[];
   filter?: string | string[];
+  saved?: string | string[];
   cards?: string | string[];
-}): { lanes: Swimlane; filters: QuickFilter[]; cards: number } {
+}): { lanes: Swimlane; filters: QuickFilter[]; saved: string[]; cards: number } {
   const lanes = SWIMLANES.find((lane) => lane === query.lanes) ?? "none";
   const raw = Array.isArray(query.filter) ? query.filter : query.filter ? query.filter.split(",") : [];
   const filters = QUICK_FILTERS.filter((filter) => raw.includes(filter));
@@ -237,5 +246,5 @@ export function parseBoardView(query: {
     MAX_CARDS_PER_COLUMN,
     Math.max(CARDS_PER_COLUMN, Math.ceil(asked / CARDS_PER_COLUMN) * CARDS_PER_COLUMN),
   );
-  return { lanes, filters, cards };
+  return { lanes, filters, saved: parseSavedQuickFilters(query.saved), cards };
 }

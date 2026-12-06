@@ -158,6 +158,16 @@ export const auditEventDefinitions = {
     loggedByUserId: z.uuid(),
     removed: z.boolean(),
   }),
+  // Search and bulk edit (Phase 14 D12, D27): the job is the target; counts, IDs and field kinds
+  // only, never filter text, values or names.
+  "organization.search-language-changed": z.strictObject({ from: z.enum(["english", "simple"]), to: z.enum(["english", "simple"]) }),
+  "items.bulk-edit-started": z.strictObject({
+    count,
+    projectIds: ids,
+    fields: z.array(
+      z.enum(["assignee", "priority", "labels", "dueDate", "startDate", "sprint", "custom", "transition"]),
+    ).max(10),
+  }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

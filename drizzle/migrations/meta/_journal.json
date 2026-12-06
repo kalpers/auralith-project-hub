@@ -162,6 +162,20 @@
       "when": 1796520724392,
       "tag": "0022_watch_existing_items",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796527869361,
+      "tag": "0023_search_filters_bulk_edit",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796527879126,
+      "tag": "0024_queue_search_reindex",
+      "breakpoints": true
     }
   ]
 }

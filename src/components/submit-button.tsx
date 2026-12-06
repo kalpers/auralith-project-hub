@@ -16,12 +16,15 @@ export function SubmitButton({
   children,
   kind = "primary",
   label,
+  disabled = false,
 }: {
   pending: boolean;
   children: ReactNode;
   kind?: ButtonKind;
   /** An accessible name for a button that shows only an icon. */
   label?: string;
+  /** Off until the form is ready to send, such as before anything is chosen. */
+  disabled?: boolean;
 }) {
   const ready = useSyncExternalStore(
     subscribe,
@@ -29,7 +32,7 @@ export function SubmitButton({
     () => false,
   );
   return (
-    <Button disabled={!ready || pending} kind={kind} aria-label={label} title={label}>
+    <Button disabled={!ready || pending || disabled} kind={kind} aria-label={label} title={label}>
       {children}
     </Button>
   );

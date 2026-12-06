@@ -16,6 +16,8 @@ export const organizations = pgTable(
     // An IANA name, for due date reminders (Phase 13 C2, D25). Checked in the app, not here,
     // because the list of zones changes with the server's time zone data.
     timeZone: text("time_zone").notNull().default("UTC"),
+    // How full-text search reads words (Phase 14 D12): "english" or "simple".
+    searchLanguage: text("search_language").notNull().default("english"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -32,5 +34,6 @@ export const organizations = pgTable(
       sql`${table.maxUploadMegabytes} between 1 and 500`,
     ),
     check("organizations_time_zone_check", sql`length(${table.timeZone}) between 1 and 64`),
+    check("organizations_search_language_check", sql`${table.searchLanguage} in ('english', 'simple')`),
   ],
 );

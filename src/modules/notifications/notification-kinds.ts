@@ -9,6 +9,8 @@ export const NOTIFICATION_KINDS = [
   "sprint_completed",
   "access_requested",
   "restriction_removed",
+  // One notice per person for a whole bulk edit (Phase 14 C5).
+  "bulk_changed",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

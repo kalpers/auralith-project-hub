@@ -19,6 +19,7 @@ import {
   readRichText,
   type RichText,
 } from "@/modules/work-items/content";
+import { refreshCommentEntry } from "@/modules/search/entries";
 import { touchItem } from "@/modules/work-items/touch-item";
 import { announceComment } from "@/modules/notifications/notification-events";
 import { newlyMentioned } from "@/modules/notifications/notification-rules";
@@ -195,6 +196,7 @@ export async function addComment(
             bodySchema: CONTENT_SCHEMA,
           })
           .returning({ id: itemComments.id });
+        await refreshCommentEntry(tx, comment.id);
         await touchItem(tx, item);
         // The author watches the item, and watchers and mentioned people hear of it after commit
         // (11.1, 11.2, Phase 13 D2, D8). IDs only.
@@ -248,6 +250,7 @@ export async function editComment(
         version: sql`${itemComments.version} + 1`,
       })
       .where(eq(itemComments.id, comment.id));
+    await refreshCommentEntry(tx, comment.id);
     await touchItem(tx, authorized.item);
     // Only people newly mentioned by the edit are told (Phase 13 D8).
     await announceComment(tx, authorized.item, {
@@ -278,6 +281,7 @@ export async function deleteComment(
       .set({ body: null, bodySchema: null, deletedAt: sql`now()`, deletedByUserId: user.id })
       .where(eq(itemComments.id, comment.id));
     await tx.delete(commentReactions).where(eq(commentReactions.commentId, comment.id));
+    await refreshCommentEntry(tx, comment.id);
     if (comment.authorUserId !== user.id) {
       await writeAuditEvent(tx, {
         organizationId: item.organizationId,

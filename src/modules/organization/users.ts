@@ -10,6 +10,7 @@ import {
   organizationRoleAssignments,
   organizations,
   projectRoleGrants,
+  savedFilters,
   sbuMemberships,
   sbus,
   twoStepCredentials,
@@ -411,6 +412,8 @@ export async function anonymizeUser(
     await tx.delete(notifications).where(eq(notifications.userId, user.id));
     await tx.delete(itemWatches).where(eq(itemWatches.userId, user.id));
     await tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, user.id));
+    // Their saved filters go too, with their shares and quick filters (Phase 14 D21).
+    await tx.delete(savedFilters).where(eq(savedFilters.ownerUserId, user.id));
     await audit(tx, actor!, user, "users.anonymized");
   });
 }

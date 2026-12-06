@@ -26,6 +26,7 @@ import {
   type ProjectTemplate,
 } from "@/modules/permissions/project-permissions";
 import { cardFieldValues } from "@/modules/fields/field-values";
+import { quickFilterConditions } from "@/modules/filters/saved-filters";
 import { boardCardFieldIds } from "@/modules/fields/fields";
 import { epicIdOf, epicsById } from "@/modules/work-items/hierarchy";
 import { formatItemKey } from "@/modules/work-items/item-rules";
@@ -232,7 +233,13 @@ export async function sprintSummary(
   };
 }
 
-type BoardInput = { projectKey: string; filters: QuickFilter[]; cards: number };
+type BoardInput = {
+  projectKey: string;
+  filters: QuickFilter[];
+  /** Saved filters chosen as quick filters (Phase 14 D22). */
+  saved?: string[];
+  cards: number;
+};
 
 /**
  * A board for anyone who can browse its project (4.1 to 4.8): its columns, and as cards the items in
@@ -299,6 +306,14 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
     if (input.filters.includes("recent")) {
       filters.push(sql`${workItems.updatedAt} > now() - make_interval(hours => ${RECENT_HOURS}::int)`);
     }
+    const { quickFilters, conditions } = await quickFilterConditions(
+      tx,
+      user,
+      project,
+      input.saved ?? [],
+      permissions.has("project.administer"),
+    );
+    filters.push(...conditions);
     const ranked = tx
       .select({
         itemId: sql<string>`${workItems.id}`.as("ranked_item_id"),
@@ -443,6 +458,8 @@ async function readBoard(tx: Transaction, actor: Actor | null, input: BoardInput
         requiredFields,
       })),
       cardsPerColumn: input.cards,
+      /** Saved filters on this board (D22); an `error` marks one that can't run. */
+      quickFilters,
     };
 }
 

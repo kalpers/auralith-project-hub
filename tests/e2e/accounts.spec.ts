@@ -21,6 +21,10 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/admin/settings": "admin",
   "/admin/users": "admin",
   "/admin/users/[userId]": "admin",
+  "/bulk/[id]": "signed in",
+  "/bulk/new": "signed in",
+  "/filters": "signed in",
+  "/filters/[id]": "signed in",
   "/groups/[groupId]": "signed in",
   "/invitation": "public",
   "/items/[key]": "signed in",
@@ -44,6 +48,7 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/sbus": "signed in",
   "/sbus/[sbuId]": "signed in",
   "/sbus/[sbuId]/people/[userId]": "signed in",
+  "/search": "signed in",
   "/sign-in": "public",
   "/two-step-setup": "signed in",
 };
@@ -52,6 +57,7 @@ const address = (page: string) =>
     .replace("[userId]", crypto.randomUUID())
     .replace("[sbuId]", crypto.randomUUID())
     .replace("[groupId]", crypto.randomUUID())
+    .replace("[id]", crypto.randomUUID())
     .replace("[key]", "WEB");
 
 // Tests share one database and build on each other.

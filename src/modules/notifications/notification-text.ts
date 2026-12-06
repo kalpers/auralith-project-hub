@@ -14,6 +14,8 @@ export type Described = {
   commentId: string | null;
   fields: string[];
   customNames: Record<string, string>;
+  /** For a bulk edit: how many of its changed items the reader can view (Phase 14 C5). */
+  bulkCount?: number | null;
 };
 
 /** The item as a notice names it: its key, and its summary when the reader can view it (C4). */
@@ -49,6 +51,13 @@ export function notificationText(notice: Described): string {
       return `${oneLine(notice.requester ?? actor)} asked for access to ${item} in ${oneLine(notice.projectName)}`;
     case "restriction_removed":
       return `${actor} removed the restriction from ${item}, which you reported, so everyone who can browse its project can see it`;
+    case "bulk_changed": {
+      const count = notice.bulkCount ?? 0;
+      const items = count === 1 ? "1 item" : `${count} items`;
+      return notice.fields.includes("assigned")
+        ? `${actor} changed ${items} in a bulk edit, assigning some to you`
+        : `${actor} changed ${items} in a bulk edit, including items you watch`;
+    }
   }
 }
 

@@ -17,7 +17,16 @@ test.describe.configure({ mode: "serial", retries: 0 });
 
 let person: Page;
 let signedOut: Page;
-let ids: { adminId: string; userId: string; sbuId: string; groupId: string; projectKey: string };
+let ids: {
+  adminId: string;
+  userId: string;
+  sbuId: string;
+  groupId: string;
+  projectKey: string;
+  filterId: string;
+  bulkJobId: string;
+  itemId: string;
+};
 
 async function signIn(browser: Browser, email: string) {
   const page = await (await browser.newContext()).newPage();
@@ -41,6 +50,10 @@ function screens(): Record<string, string> {
     "/admin/settings": "/admin/settings",
     "/admin/users": "/admin/users",
     "/admin/users/[userId]": `/admin/users/${ids.userId}`,
+    "/bulk/[id]": `/bulk/${ids.bulkJobId}`,
+    "/bulk/new": `/bulk/new?ids=${ids.itemId}`,
+    "/filters": "/filters",
+    "/filters/[id]": `/filters/${ids.filterId}`,
     "/groups/[groupId]": `/groups/${ids.groupId}`,
     "/invitation": "/invitation",
     "/items/[key]": `/items/${ids.projectKey}-1`,
@@ -62,6 +75,7 @@ function screens(): Record<string, string> {
     "/reset": "/reset",
     "/reset/complete": "/reset/complete",
     "/sbus": "/sbus",
+    "/search": `/search?q=${encodeURIComponent(`project = ${ids.projectKey} order by key`)}`,
     "/sbus/[sbuId]": `/sbus/${ids.sbuId}`,
     "/sbus/[sbuId]/people/[userId]": `/sbus/${ids.sbuId}/people/${ids.userId}`,
     "/sign-in": "/sign-in",
@@ -147,6 +161,15 @@ for (const mode of ["light", "dark"] as const) {
     await expect(person.getByLabel("Resolution for Done")).toBeVisible();
     await expectAccessible(person, `resolution choice (${mode})`);
     await person.getByRole("button", { name: "Cancel" }).click();
+    // Quick find open, with results (Phase 14 D24).
+    await person.goto("/");
+    await person.getByRole("banner").getByRole("button", { name: "Search" }).click();
+    const find = person.getByRole("combobox", { name: "Find items, projects and filters" });
+    await find.fill("Survey");
+    await expect(person.getByRole("listbox", { name: "Results" }).getByRole("option").first()).toBeVisible();
+    await expectAccessible(person, `quick find (${mode})`);
+    await snap(person, "quick-find", mode);
+    await person.keyboard.press("Escape");
     // The person menu open, with its appearance choice and administration links.
     await person.goto("/admin/users");
     await person.getByRole("button", { name: /^Your account, / }).click();
@@ -274,6 +297,11 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     `/projects/${ids.projectKey}/timeline`,
     "/admin/item-types",
     "/admin/fields",
+    `/search?q=${encodeURIComponent(`project = ${ids.projectKey}`)}`,
+    "/filters",
+    `/filters/${ids.filterId}`,
+    `/bulk/new?ids=${ids.itemId}`,
+    `/bulk/${ids.bulkJobId}`,
     `/sbus/${ids.sbuId}`,
     `/groups/${ids.groupId}`,
   ]) {

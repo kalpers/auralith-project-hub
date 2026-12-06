@@ -138,6 +138,9 @@ export function emailChoicesFor(kind: NotificationKind, fields: readonly string[
       return ["accessRequests"];
     case "restriction_removed":
       return ["restrictionRemoved"];
+    // Assigned items count as an assignment; other changes as field changes (Phase 14 C5).
+    case "bulk_changed":
+      return fields.includes("assigned") ? ["assigned"] : ["fields"];
   }
 }
 

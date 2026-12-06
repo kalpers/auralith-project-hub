@@ -28,6 +28,7 @@ import {
   holdsOnItem,
   itemFilter,
   requireItemPermission,
+  type AuthorizedItem,
   type ItemRef,
   type ItemRow,
 } from "@/modules/permissions/item-access";
@@ -1074,18 +1075,57 @@ export async function updateItemField(
   input: { itemId: string; field: EditableField; shown: unknown; value: unknown },
 ): Promise<FieldSaveResult> {
   return withTransaction(database, async (tx) => {
-    const { user, item, project, level, permissions } = await requireItemPermission(
+    const authorized = await requireItemPermission(
       tx,
       actor,
       { id: input.itemId },
       FIELD_PERMISSION[input.field],
       { lock: true },
     );
+    const { user, item, project } = authorized;
     const current = await currentValue(tx, item, input.field);
     if (!sameFieldValue(input.field, input.shown, current)) {
       return { outcome: "conflict", current };
     }
+    const { entry, imagesLeftOut } = await changeItemField(tx, authorized, input.field, input.value, current);
+    if (entry) {
+      await writeHistory(tx, item, user.id, [entry]);
+      await announceItemChange(tx, {
+        projectId: project.id,
+        itemId: item.id,
+        parentId: item.parentId,
+        change: "updated",
+      });
+    }
+    return { outcome: "saved", ...(imagesLeftOut > 0 && { imagesLeftOut }) };
+  });
+}
 
+/** The permission each editable field needs (D15), for bulk edit too (Phase 14 D27). */
+export function fieldPermission(field: EditableField): ProjectPermission {
+  return FIELD_PERMISSION[field];
+}
+
+/** An editable field's current value, as the item screen shows it. */
+export async function currentFieldValue(tx: Transaction, item: ItemRow, field: EditableField): Promise<unknown> {
+  return currentValue(tx, item, field);
+}
+
+/**
+ * Checks and writes one field of an item locked and authorized with the field's permission, as a
+ * save on the item screen does, and returns its history entry, or null when nothing changed. The
+ * caller writes history and announces the change. Bulk edit uses it too (Phase 14 D27).
+ */
+export async function changeItemField(
+  tx: Transaction,
+  authorized: AuthorizedItem,
+  field: EditableField,
+  value: unknown,
+  current: unknown,
+): Promise<{ entry: HistoryEntry | null; imagesLeftOut: number }> {
+  const { user, item, project, level, permissions } = authorized;
+  const input = { field, value };
+  {
     const invalid = () => new AppError("validation_failed");
     const value = input.value;
     const changes: Partial<typeof workItems.$inferInsert> = {};
@@ -1160,27 +1200,19 @@ export async function updateItemField(
       }
     }
     if (sameFieldValue(input.field, next, current) && input.field !== "labels") {
-      return { outcome: "saved", ...(imagesLeftOut > 0 && { imagesLeftOut }) };
+      return { entry: null, imagesLeftOut };
     }
     if (input.field === "labels") {
       // A change of case alone is still a change people may want.
-      if (JSON.stringify(next) === JSON.stringify(current)) return { outcome: "saved" };
+      if (JSON.stringify(next) === JSON.stringify(current)) return { entry: null, imagesLeftOut };
       await replaceLabels(tx, item.id, next as string[]);
     }
     await tx
       .update(workItems)
       .set({ ...changes, version: sql`${workItems.version} + 1`, updatedAt: sql`now()` })
       .where(eq(workItems.id, item.id));
-    const entry: HistoryEntry = { field: input.field, from: current, to: next };
-    await writeHistory(tx, item, user.id, [entry]);
-    await announceItemChange(tx, {
-      projectId: project.id,
-      itemId: item.id,
-      parentId: item.parentId,
-      change: "updated",
-    });
-    return { outcome: "saved", ...(imagesLeftOut > 0 && { imagesLeftOut }) };
-  });
+    return { entry: { field: input.field, from: current, to: next }, imagesLeftOut };
+  }
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import { backgroundJobs } from "./background-jobs";
 import { DEFAULT_EMAIL, NOTIFICATION_KINDS, type NotificationKind } from "../../modules/notifications/notification-kinds";
 import { itemComments } from "./comments";
 import { organizations } from "./organizations";
@@ -56,6 +57,8 @@ export const notifications = pgTable(
     // The comment it is about: the latest of a group of comments, or the one a mention is in.
     commentId: uuid("comment_id").references(() => itemComments.id),
     accessRequestId: uuid("access_request_id").references(() => itemAccessRequests.id),
+    // The bulk edit a `bulk_changed` notice is about (Phase 14 C5). Goes with the job after 30 days.
+    bulkJobId: uuid("bulk_job_id").references(() => backgroundJobs.id, { onDelete: "cascade" }),
     // The fields a change notice covers: history field names, or `custom-field:<id>` (D10).
     fields: jsonb("fields").$type<string[]>().notNull().default([]),
     // The due date a reminder is for (D12).
@@ -73,8 +76,10 @@ export const notifications = pgTable(
     check(
       "notifications_target_check",
       sql`case when ${table.kind} in ('sprint_started', 'sprint_completed')
-        then ${table.sprintId} is not null and ${table.itemId} is null
-        else ${table.itemId} is not null and ${table.sprintId} is null end`,
+        then ${table.sprintId} is not null and ${table.itemId} is null and ${table.bulkJobId} is null
+        when ${table.kind} = 'bulk_changed'
+        then ${table.bulkJobId} is not null and ${table.itemId} is null and ${table.sprintId} is null
+        else ${table.itemId} is not null and ${table.sprintId} is null and ${table.bulkJobId} is null end`,
     ),
     check(
       "notifications_actor_check",
@@ -92,7 +97,7 @@ export const notifications = pgTable(
     check("notifications_due_check", sql`(${table.kind} = 'due_soon') = (${table.dueDate} is not null)`),
     check(
       "notifications_fields_check",
-      sql`jsonb_typeof(${table.fields}) = 'array' and (${table.kind} = 'changed' or ${table.fields} = '[]'::jsonb)`,
+      sql`jsonb_typeof(${table.fields}) = 'array' and (${table.kind} in ('changed', 'bulk_changed') or ${table.fields} = '[]'::jsonb)`,
     ),
     unique("notifications_source_unique").on(table.userId, table.sourceEventId),
     uniqueIndex("notifications_due_unique")
@@ -104,6 +109,7 @@ export const notifications = pgTable(
     index("notifications_comment_index").on(table.commentId),
     index("notifications_request_index").on(table.accessRequestId),
     index("notifications_sprint_index").on(table.sprintId),
+    index("notifications_bulk_index").on(table.bulkJobId),
     index("notifications_updated_index").on(table.updatedAt),
   ],
 );

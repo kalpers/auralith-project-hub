@@ -44,6 +44,7 @@ import { Badge, buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
 import { LiveRefresh } from "./live-refresh";
 import { Menu, MenuDivider, MenuHeading } from "./menu";
+import { SavedQuickFilters } from "./saved-quick-filters";
 import { CompleteSprintPanel, SprintDetailsPanel, sprintMessage, type SprintDetails } from "./sprint-forms";
 import { StatusLozenge } from "./status-lozenge";
 
@@ -135,7 +136,8 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
   const mayManage = permissions.has("sprints.manage");
   const scrum = backlog.kind === "scrum";
   const unit = backlog.project.estimateUnit;
-  const filtered = view.filters.length > 0 || view.text !== "" || view.epic !== undefined;
+  const saved = view.saved ?? [];
+  const filtered = view.filters.length > 0 || saved.length > 0 || view.text !== "" || view.epic !== undefined;
   const searchId = useId();
   const dndId = useId();
 
@@ -166,6 +168,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
     const next = { ...view, ...change };
     const params = new URLSearchParams();
     if (next.filters.length > 0) params.set("filter", next.filters.join(","));
+    if (next.saved && next.saved.length > 0) params.set("saved", next.saved.join(","));
     if (next.text) params.set("q", next.text);
     if (next.rows > backlog.rowsPerBacklog || change.rows) params.set("rows", String(next.rows));
     if (next.epic !== undefined) params.set("epic", String(next.epic));
@@ -180,6 +183,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
       itemId,
       view: {
         filter: view.filters.join(","),
+        saved: saved.join(","),
         q: view.text,
         rows: String(view.rows),
         epic: view.epic === undefined ? undefined : String(view.epic),
@@ -492,6 +496,11 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
               </button>
             );
           })}
+          <SavedQuickFilters
+            filters={backlog.quickFilters}
+            chosen={saved}
+            onChange={(next) => router.replace(address({ saved: next }))}
+          />
         </div>
         {scrum && mayManage && (
           <button

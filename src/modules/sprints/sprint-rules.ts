@@ -1,4 +1,4 @@
-import { QUICK_FILTERS, type QuickFilter } from "@/modules/boards/board-rules";
+import { parseSavedQuickFilters, QUICK_FILTERS, type QuickFilter } from "@/modules/boards/board-rules";
 import { normalizeDueDate } from "@/modules/work-items/item-rules";
 import type { StatusCategory } from "@/modules/workflows/workflow-rules";
 
@@ -122,6 +122,8 @@ export function sprintTimeLeft(endDate: string | null, today: string): string | 
 
 export type BacklogView = {
   filters: QuickFilter[];
+  /** Saved filters chosen as quick filters (Phase 14 D22). */
+  saved?: string[];
   text: string;
   rows: number;
   /** Only an epic's items, by the epic's number, or only items without one (Phase 9 D19). */
@@ -131,6 +133,7 @@ export type BacklogView = {
 /** What a backlog looks like in its address (D12): unknown values fall back to the defaults. */
 export function parseBacklogView(query: {
   filter?: string | string[];
+  saved?: string | string[];
   q?: string | string[];
   rows?: string | string[];
   epic?: string | string[];
@@ -149,7 +152,8 @@ export function parseBacklogView(query: {
     MAX_BACKLOG_ROWS,
     Math.max(BACKLOG_ROWS, Math.ceil(asked / BACKLOG_ROWS) * BACKLOG_ROWS),
   );
-  return epic === undefined ? { filters, text, rows } : { filters, text, rows, epic };
+  const saved = parseSavedQuickFilters(query.saved);
+  return epic === undefined ? { filters, saved, text, rows } : { filters, saved, text, rows, epic };
 }
 
 /**

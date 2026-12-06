@@ -120,9 +120,10 @@ describe("estimates (5.5, D14)", () => {
 
 describe("the backlog's address and search (D12)", () => {
   it("falls back to the defaults for unknown values", () => {
-    expect(parseBacklogView({})).toEqual({ filters: [], text: "", rows: BACKLOG_ROWS });
+    expect(parseBacklogView({})).toEqual({ filters: [], saved: [], text: "", rows: BACKLOG_ROWS });
     expect(parseBacklogView({ filter: "mine,nonsense,recent", q: "  login  ", rows: "250" })).toEqual({
       filters: ["mine", "recent"],
+      saved: [],
       text: "login",
       rows: 300,
     });

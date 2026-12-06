@@ -51,12 +51,13 @@ import { PriorityLabel, TypeIcon } from "./item-icons";
 import { LiveRefresh } from "./live-refresh";
 import { LocalTime } from "./local-time";
 import { Menu, MenuDivider, MenuHeading } from "./menu";
+import { SavedQuickFilters } from "./saved-quick-filters";
 import { StatusLozenge } from "./status-lozenge";
 
 type Card = BoardData["cards"][number];
 type Column = BoardData["columns"][number];
 type Position = { afterItemId: string } | { beforeItemId: string } | null;
-type View = { lanes: Swimlane; filters: QuickFilter[]; cards: number };
+type View = { lanes: Swimlane; filters: QuickFilter[]; saved: string[]; cards: number };
 type Lane = { id: string; label: string | null; cards: Card[] };
 
 const WIDE = "(min-width: 640px)";
@@ -192,6 +193,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
     const params = new URLSearchParams();
     if (next.lanes !== "none") params.set("lanes", next.lanes);
     if (next.filters.length > 0) params.set("filter", next.filters.join(","));
+    if (next.saved.length > 0) params.set("saved", next.saved.join(","));
     if (next.cards > board.cardsPerColumn || change.cards) params.set("cards", String(next.cards));
     const query = params.toString();
     return query ? `${pathname}?${query}` : pathname;
@@ -202,7 +204,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
     const result = await getBoardCardAction({
       projectKey: board.project.key,
       itemId,
-      view: { filter: view.filters.join(","), cards: String(view.cards) },
+      view: { filter: view.filters.join(","), saved: view.saved.join(","), cards: String(view.cards) },
     });
     if (!result.ok) return false;
     const { card, columns, epicProgress } = result.value;
@@ -349,7 +351,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
                 heading={lane.label === null ? "h2" : "h3"}
                 showHeader={lane.label === null || lane === lanes[0]}
                 cards={lane.cards.filter((c) => c.columnId === column.id)}
-                filtered={view.filters.length > 0}
+                filtered={view.filters.length > 0 || view.saved.length > 0}
                 kanban={board.board.kind === "kanban"}
                 wide={wide}
                 renderCard={(card, index, list) => (
@@ -424,6 +426,11 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
               </button>
             );
           })}
+          <SavedQuickFilters
+            filters={board.quickFilters}
+            chosen={view.saved}
+            onChange={(saved) => router.replace(address({ saved }))}
+          />
         </div>
         {!wide && board.columns.length > 0 && (
           <div>

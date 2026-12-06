@@ -1,6 +1,8 @@
 import { loadLocalEnv, switchToTestDatabase } from "../../src/config/tooling-env";
 import { closeDatabase, getDatabase } from "../../src/db";
 import {
+  backgroundJobs,
+  bulkEditItems,
   groupMemberships,
   groups,
   itemAccessRequests,
@@ -11,6 +13,8 @@ import {
   projectRoleGrants,
   projectRolePermissions,
   projects,
+  savedFilterShares,
+  savedFilters,
   sbuMemberships,
   sbus,
   users,
@@ -165,6 +169,32 @@ async function main() {
   await database
     .insert(workItemRestrictionMembers)
     .values({ organizationId, itemId: hidden.id, userId: adminId });
+  // A saved filter shared with the project, and a finished bulk edit with one item skipped (Phase 14).
+  const [filter] = await database
+    .insert(savedFilters)
+    .values({ organizationId, ownerUserId: adminId, name: "Survey work", query: "project = LOOK order by key", columns: [] })
+    .returning({ id: savedFilters.id });
+  await database.insert(savedFilterShares).values({ organizationId, filterId: filter.id, projectId: project.id });
+  const [job] = await database
+    .insert(backgroundJobs)
+    .values({
+      organizationId,
+      kind: "items.bulk-edit",
+      status: "succeeded",
+      requestedByUserId: adminId,
+      input: { changes: [{ field: "priority", value: medium.id }] },
+      result: { changed: 1, skipped: 1 },
+      processedCount: 1,
+      skippedCount: 1,
+      totalCount: 2,
+      startedAt: new Date(),
+      finishedAt: new Date(),
+    })
+    .returning({ id: backgroundJobs.id });
+  await database.insert(bulkEditItems).values([
+    { jobId: job.id, organizationId, itemId: first.id, position: 0, outcome: "changed" },
+    { jobId: job.id, organizationId, itemId: hidden.id, position: 1, outcome: "skipped", reason: "not-allowed" },
+  ]);
   await database.insert(itemAccessRequests).values({
     organizationId,
     projectId: project.id,
@@ -173,7 +203,16 @@ async function main() {
     note: "I write the survey reports.",
   });
   console.log(
-    JSON.stringify({ adminId, userId, sbuId: sbu.id, groupId: group.id, projectKey: project.key }),
+    JSON.stringify({
+      adminId,
+      userId,
+      sbuId: sbu.id,
+      groupId: group.id,
+      projectKey: project.key,
+      filterId: filter.id,
+      bulkJobId: job.id,
+      itemId: first.id,
+    }),
   );
   await closeDatabase();
 }

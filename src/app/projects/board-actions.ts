@@ -89,17 +89,19 @@ export async function saveBoardSettingsAction(input: { projectId: string; versio
 export async function getBoardCardAction(input: {
   projectKey: string;
   itemId: string;
-  view: { filter?: string; cards?: string };
+  view: { filter?: string; saved?: string; cards?: string };
 }) {
   return runCall((actor) => {
     const view = parseBoardView({
       filter: z.string().max(100).optional().parse(input.view.filter),
+      saved: z.string().max(300).optional().parse(input.view.saved),
       cards: z.string().max(5).optional().parse(input.view.cards),
     });
     return getBoardCard(getDatabase(), actor, {
       projectKey: z.string().regex(/^[A-Z]{2,10}$/).parse(input.projectKey),
       itemId: uuid.parse(input.itemId),
       filters: view.filters,
+      saved: view.saved,
       cards: view.cards,
     });
   });

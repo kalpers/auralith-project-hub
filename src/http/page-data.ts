@@ -44,6 +44,14 @@ import {
 import { countUnread, listNotifications } from "@/modules/notifications/notifications";
 import { getMyPreferences } from "@/modules/notifications/preferences";
 import { getItemWatch } from "@/modules/notifications/watching";
+import {
+  getQuickFilterSettings,
+  getSavedFilter,
+  listSavedFilters,
+  shareTargets,
+} from "@/modules/filters/saved-filters";
+import { filterOptions, searchItems, type SearchInput } from "@/modules/search/item-search";
+import { getBulkEdit, getBulkEditOptions } from "@/workflows/bulk-edit";
 
 import { loadForPage } from "./current-actor";
 
@@ -258,6 +266,8 @@ export const loadBoardSettingsPage = (actor: Actor, key: string) =>
       project,
       settings: await getBoardSettings(getDatabase(), actor, { projectKey: key }),
       cardFields: await getBoardCardFields(getDatabase(), actor, project.id),
+      // Saved filters as quick filters on the board and backlog (Phase 14 D22).
+      quickFilters: await getQuickFilterSettings(getDatabase(), actor, key),
     };
   });
 
@@ -293,3 +303,40 @@ export const loadNotificationChoicesPage = (actor: Actor) =>
 
 export const loadItemWatch = (actor: Actor, itemId: string) =>
   loadForPage(() => getItemWatch(getDatabase(), actor, itemId));
+
+/**
+ * The search list (8.1 to 8.5, Phase 14 D14 to D19), with what the builder offers, the saved
+ * filter it came from, and the side panel's item. A panel item the reader can't view, or a missing
+ * one, shows as "not found or no access" without failing the list (C3).
+ */
+export const loadSearchPage = (actor: Actor, input: SearchInput, open: string) =>
+  loadForPage(async () => {
+    const filter = input.filterId ? await getSavedFilter(getDatabase(), actor, input.filterId) : null;
+    const result = await searchItems(getDatabase(), actor, input);
+    const key = open ? parseItemKey(open) : null;
+    let panel: Awaited<ReturnType<typeof getItem>> | "hidden" | null = null;
+    if (open) {
+      try {
+        if (!key) throw new AppError("not_found");
+        panel = await getItem(getDatabase(), actor, key);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== "not_found") throw error;
+        panel = "hidden";
+      }
+    }
+    return { result, filter, panel, options: await filterOptions(getDatabase(), actor) };
+  });
+
+export const loadFiltersPage = (actor: Actor) => loadForPage(() => listSavedFilters(getDatabase(), actor));
+
+export const loadFilterPage = (actor: Actor, filterId: string) =>
+  loadForPage(async () => {
+    const filter = await getSavedFilter(getDatabase(), actor, filterId);
+    return { filter, targets: filter.mine ? await shareTargets(getDatabase(), actor) : null };
+  });
+
+export const loadBulkNewPage = (actor: Actor, input: { itemIds: string[] | null; text: string; filterId: string | null }) =>
+  loadForPage(() => getBulkEditOptions(getDatabase(), actor, input));
+
+export const loadBulkPage = (actor: Actor, jobId: string) =>
+  loadForPage(() => getBulkEdit(getDatabase(), actor, jobId));

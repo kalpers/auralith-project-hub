@@ -4,6 +4,8 @@ import { BoardSettingsEditor } from "@/components/board-settings-editor";
 import { ActionForm } from "@/components/action-form";
 import { LinkButton, Notice, Section, Select } from "@/components/fields";
 import { setBoardCardFieldsAction } from "@/app/items/field-actions";
+import { setQuickFiltersAction } from "@/app/search/actions";
+import { MAX_QUICK_FILTERS } from "@/modules/filters/saved-filter-rules";
 import { FIELD_TYPE_LABELS, MAX_CARD_FIELDS } from "@/modules/fields/field-rules";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { Page } from "@/components/signed-in-page";
@@ -18,7 +20,7 @@ export const metadata: Metadata = { title: "Board settings" };
  */
 export default async function BoardSettingsPage({ params }: { params: Promise<{ key: string }> }) {
   const { actor } = await requirePageAccount();
-  const { project, settings, cardFields } = await loadBoardSettingsPage(actor, pageKey((await params).key));
+  const { project, settings, cardFields, quickFilters } = await loadBoardSettingsPage(actor, pageKey((await params).key));
   const offStatuses = settings.statuses.length - new Set(settings.columns.flatMap((c) => c.statusIds)).size;
 
   return (
@@ -77,6 +79,34 @@ export default async function BoardSettingsPage({ params }: { params: Promise<{ 
                 {cardFields.choices.map((field) => (
                   <option key={field.id} value={field.id}>
                     {field.name} ({FIELD_TYPE_LABELS[field.type]})
+                  </option>
+                ))}
+              </Select>
+            ))}
+          </ActionForm>
+        )}
+      </Section>
+      <Section title="Quick filters">
+        <p className="text-sm text-muted">
+          Up to {MAX_QUICK_FILTERS} saved filters shared with this project, shown beside the built-in quick filters on the
+          board and backlog. Each person sees only the items they can view.
+        </p>
+        {quickFilters.offered.length === 0 ? (
+          <Notice kind="info">No saved filters are shared with this project yet. Share one from its Details screen.</Notice>
+        ) : (
+          <ActionForm action={setQuickFiltersAction} submit="Save quick filters">
+            <input type="hidden" name="projectId" value={settings.project.id} />
+            {Array.from({ length: MAX_QUICK_FILTERS }, (_, index) => (
+              <Select
+                key={`${index}-${quickFilters.chosen.join()}`}
+                label={`Quick filter ${index + 1}`}
+                name="filterIds"
+                defaultValue={quickFilters.chosen[index] ?? ""}
+              >
+                <option value="">None</option>
+                {quickFilters.offered.map((filter) => (
+                  <option key={filter.id} value={filter.id}>
+                    {filter.name} (by {filter.ownerName})
                   </option>
                 ))}
               </Select>

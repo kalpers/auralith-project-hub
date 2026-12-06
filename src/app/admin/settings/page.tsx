@@ -7,6 +7,7 @@ import { Page } from "@/components/signed-in-page";
 import { isEmailEnabled, isScanningEnabled } from "@/config/runtime";
 import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
 import { timeZones } from "@/modules/notifications/notification-rules";
+import { SEARCH_LANGUAGE_LABELS, SEARCH_LANGUAGES } from "@/modules/search/search-rules";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadSettingsPage } from "@/http/page-data";
 
@@ -51,6 +52,21 @@ export default async function SettingsPage() {
         </Select>
         <p id="time-zone-hint" className="text-sm text-muted">
           Due date reminders go out from 08:00 the day before, in this time zone.
+        </p>
+        <Select
+          label="Search language"
+          name="searchLanguage"
+          defaultValue={settings.searchLanguage}
+          aria-describedby="search-language-hint"
+        >
+          {SEARCH_LANGUAGES.map((language) => (
+            <option key={language} value={language}>
+              {SEARCH_LANGUAGE_LABELS[language]}
+            </option>
+          ))}
+        </Select>
+        <p id="search-language-hint" className="text-sm text-muted">
+          After a change, search rebuilds its index in the background. Until it finishes, some words may not be found.
         </p>
       </ActionForm>
       <Section title="Files">

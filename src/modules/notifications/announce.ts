@@ -2,6 +2,8 @@ import { and, asc, eq, inArray, ne, notExists, sql } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import {
+  backgroundJobs,
+  bulkEditItems,
   itemAccessRequests,
   itemComments,
   itemDueReminders,
@@ -262,6 +264,67 @@ async function restrictionRemoved(
   );
 }
 
+/**
+ * Tells people of a finished bulk edit once (Phase 14 C5): those it assigned items to, and watchers
+ * of the items it changed, each who can view at least one of them. Not the person who made it.
+ */
+async function bulkChanged(
+  tx: Transaction,
+  event: { id: string; jobId: string; actorUserId: string },
+  emailEnabled: boolean,
+): Promise<void> {
+  const [job] = await tx
+    .select({ organizationId: backgroundJobs.organizationId, input: backgroundJobs.input })
+    .from(backgroundJobs)
+    .where(eq(backgroundJobs.id, event.jobId));
+  if (!job) return;
+  const changes = (job.input as { changes?: { field?: string; value?: unknown }[] }).changes ?? [];
+  const assigned = changes.find((change) => change.field === "assignee")?.value;
+  const changedItems = tx
+    .select({ itemId: bulkEditItems.itemId })
+    .from(bulkEditItems)
+    .where(and(eq(bulkEditItems.jobId, event.jobId), eq(bulkEditItems.outcome, "changed")));
+  const watchers = await tx
+    .selectDistinct({ userId: itemWatches.userId })
+    .from(itemWatches)
+    .where(and(inArray(itemWatches.itemId, changedItems), eq(itemWatches.state, "watching")));
+  const people = new Set(watchers.map((row) => row.userId));
+  if (typeof assigned === "string") people.add(assigned);
+  people.delete(event.actorUserId);
+  for (const userId of [...people].sort()) {
+    if (!(await isActive(tx, userId))) continue;
+    // One of the changed items they can view gives the notice its project.
+    const [seen] = await tx
+      .select({ projectId: workItems.projectId })
+      .from(bulkEditItems)
+      .innerJoin(workItems, eq(workItems.id, bulkEditItems.itemId))
+      .where(
+        and(
+          eq(bulkEditItems.jobId, event.jobId),
+          eq(bulkEditItems.outcome, "changed"),
+          holdsOnItem(sql`${userId}::uuid`, sql`${workItems.id}`, "project.browse"),
+        ),
+      )
+      .orderBy(asc(bulkEditItems.position))
+      .limit(1);
+    if (!seen) continue;
+    await addNotification(
+      tx,
+      {
+        organizationId: job.organizationId,
+        userId,
+        kind: "bulk_changed",
+        projectId: seen.projectId,
+        bulkJobId: event.jobId,
+        actorUserId: event.actorUserId,
+        fields: userId === assigned ? ["assigned"] : [],
+        sourceEventId: event.id,
+      },
+      emailEnabled,
+    );
+  }
+}
+
 export function createAnnouncementHandlers(database: Database, emailEnabled: boolean): OutboxHandlers {
   const defs = notificationEventDefinitions;
   return {
@@ -284,6 +347,10 @@ export function createAnnouncementHandlers(database: Database, emailEnabled: boo
     "notifications.restriction-removed": async ({ eventId, payload }) => {
       const event = defs["notifications.restriction-removed"].parse(payload);
       await withTransaction(database, (tx) => restrictionRemoved(tx, { id: eventId, ...event }, emailEnabled));
+    },
+    "notifications.bulk-changed": async ({ eventId, payload }) => {
+      const event = defs["notifications.bulk-changed"].parse(payload);
+      await withTransaction(database, (tx) => bulkChanged(tx, { id: eventId, ...event }, emailEnabled));
     },
   };
 }

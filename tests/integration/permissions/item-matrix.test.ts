@@ -5,12 +5,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDatabase } from "@/db";
 import {
+  backgroundJobs,
   itemAccessRequests,
   itemComments,
   itemWorkLogs,
   linkTypes,
   notifications,
+  projectQuickFilters,
   projectRolePermissions,
+  savedFilters,
+  savedFilterShares,
   sbuMemberships,
   users,
   userSessions,
@@ -39,6 +43,9 @@ import * as itemsModule from "@/modules/work-items/work-items";
 import * as linksModule from "@/modules/work-items/links";
 import * as timelineModule from "@/modules/work-items/timeline";
 import * as workflowsModule from "@/modules/workflows/workflows";
+import * as savedFiltersModule from "@/modules/filters/saved-filters";
+import * as itemSearchModule from "@/modules/search/item-search";
+import * as bulkEditModule from "@/workflows/bulk-edit";
 import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
 import * as planItemsModule from "@/workflows/plan-items";
@@ -129,6 +136,9 @@ let restrictedLogId: string;
 let setterNoticeId: string;
 let restrictedNoticeId: string;
 let restrictedSubtaskId: string;
+let sharedFilterId: string;
+let privateFilterId: string;
+let bulkJobId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -195,6 +205,8 @@ const authorOrAdmin: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"],
 const restrictedAuthor: Rule = { allowed: ["owning SBU member"], refusal: "not_found", visible: IN_RESTRICTION };
 /** Phase 13: a notification is its recipient's alone; anyone else gets "not found" (D15). */
 const recipientOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found" };
+/** Phase 14: a saved filter is changed only by its owner, a bulk edit seen only by its requester. */
+const ownerOnly: Rule = recipientOnly;
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
 
@@ -257,6 +269,20 @@ async function freshLog(on: string): Promise<string> {
     .returning({ id: itemWorkLogs.id });
   return row.id;
 }
+/** A saved filter of the setter's, shared with the given projects (Phase 14). */
+async function freshFilter(sharedWith: string[], query = ""): Promise<string> {
+  const [row] = await db()
+    .insert(savedFilters)
+    .values({ organizationId, ownerUserId: setterId, name: `Matrix ${randomUUID()}`, query })
+    .returning({ id: savedFilters.id });
+  if (sharedWith.length > 0) {
+    await db()
+      .insert(savedFilterShares)
+      .values(sharedWith.map((id) => ({ organizationId, filterId: row.id, projectId: id })));
+  }
+  return row.id;
+}
+
 /** Empty, so an allowed add is refused as invalid and adds nothing. */
 const emptyComment = (itemId: string) => (actor: Actor | null) =>
   commentsModule.addComment(db(), actor, {
@@ -716,6 +742,97 @@ const operations: Record<string, Operation> = {
     rule: everyone,
     run: (actor) => preferencesModule.setMyPreferences(db(), actor, { autoWatch: "yes" } as never),
   },
+
+  // Phase 14: search, saved filters, quick filters and bulk edit. The setter owns the filters and
+  // started the bulk edit; one filter is shared with the project, one is private.
+  searchItems: { rule: everyone, run: (actor) => itemSearchModule.searchItems(db(), actor, { text: "" }) },
+  "searchItems: in the project": {
+    rule: browse,
+    run: (actor) => itemSearchModule.searchItems(db(), actor, { text: "", projectKey }),
+  },
+  quickFind: { rule: everyone, run: (actor) => itemSearchModule.quickFind(db(), actor, projectKey) },
+  filterOptions: { rule: everyone, run: (actor) => itemSearchModule.filterOptions(db(), actor) },
+  listSavedFilters: { rule: everyone, run: (actor) => savedFiltersModule.listSavedFilters(db(), actor) },
+  shareTargets: { rule: everyone, run: (actor) => savedFiltersModule.shareTargets(db(), actor) },
+  getSavedFilter: { rule: browse, run: (actor) => savedFiltersModule.getSavedFilter(db(), actor, sharedFilterId) },
+  "getSavedFilter: private": {
+    rule: ownerOnly,
+    run: (actor) => savedFiltersModule.getSavedFilter(db(), actor, privateFilterId),
+  },
+  "searchItems: a saved filter": {
+    rule: browse,
+    run: (actor) => itemSearchModule.searchItems(db(), actor, { filterId: sharedFilterId }),
+  },
+  // An empty name, so an allowed call is refused as invalid and saves nothing.
+  saveFilter: {
+    rule: everyone,
+    run: (actor) => savedFiltersModule.saveFilter(db(), actor, { name: "", query: "", columns: [] }),
+  },
+  // Version -1 never matches, so an allowed call is a conflict and changes nothing.
+  updateFilter: {
+    rule: ownerOnly,
+    run: (actor) =>
+      savedFiltersModule.updateFilter(db(), actor, {
+        filterId: sharedFilterId,
+        name: "Matrix",
+        query: "",
+        columns: [],
+        expectedVersion: -1,
+      }),
+  },
+  renameFilter: {
+    rule: ownerOnly,
+    run: (actor) =>
+      savedFiltersModule.renameFilter(db(), actor, { filterId: sharedFilterId, name: "Matrix", expectedVersion: -1 }),
+  },
+  setFilterShares: {
+    rule: ownerOnly,
+    run: (actor) =>
+      savedFiltersModule.setFilterShares(db(), actor, {
+        filterId: sharedFilterId,
+        groupIds: [],
+        sbuIds: [],
+        projectIds: [projectId],
+        expectedVersion: -1,
+      }),
+  },
+  // A fresh private filter each time, so an allowed delete removes only that.
+  deleteFilter: {
+    rule: ownerOnly,
+    run: async (actor) => savedFiltersModule.deleteFilter(db(), actor, await freshFilter([])),
+  },
+  // An empty name, so an allowed copy is refused as invalid and saves nothing.
+  copyFilter: {
+    rule: browse,
+    run: (actor) => savedFiltersModule.copyFilter(db(), actor, { filterId: sharedFilterId, name: "" }),
+  },
+  getQuickFilterSettings: {
+    rule: administer,
+    run: (actor) => savedFiltersModule.getQuickFilterSettings(db(), actor, projectKey),
+  },
+  // A filter not shared with the project, so an allowed call is refused as invalid.
+  setQuickFilters: {
+    rule: administer,
+    run: (actor) => savedFiltersModule.setQuickFilters(db(), actor, { projectId, filterIds: [privateFilterId] }),
+  },
+  // No changes, so an allowed call is refused as invalid and starts nothing.
+  startBulkEdit: {
+    rule: everyone,
+    run: (actor) =>
+      bulkEditModule.startBulkEdit(db(), actor, {
+        itemIds: [itemId],
+        text: "",
+        changes: [],
+        requestKey: randomUUID(),
+      }),
+  },
+  getBulkEditOptions: {
+    rule: everyone,
+    run: (actor) => bulkEditModule.getBulkEditOptions(db(), actor, { itemIds: [itemId], text: "" }),
+  },
+  getBulkEdit: { rule: ownerOnly, run: (actor) => bulkEditModule.getBulkEdit(db(), actor, bulkJobId) },
+  // The job has finished, so an allowed cancel changes nothing.
+  cancelBulkEdit: { rule: ownerOnly, run: (actor) => bulkEditModule.cancelBulkEdit(db(), actor, bulkJobId) },
 };
 
 /** The live stream (D17) is an operation too. */
@@ -1045,6 +1162,26 @@ beforeAll(async () => {
   const subtaskParent = await createTestItem(owningMember.actor, projectId, { restriction: members });
   restrictedSubtaskId = (await createTestItem(owningMember.actor, projectId, { parentId: subtaskParent.itemId })).itemId;
 
+  // Phase 14: the setter's saved filters, one shared with the project as a quick filter, and a
+  // finished bulk edit of theirs.
+  sharedFilterId = await freshFilter([projectId], `project = ${projectKey}`);
+  privateFilterId = await freshFilter([]);
+  await db().insert(projectQuickFilters).values({ projectId, filterId: sharedFilterId, position: 0 });
+  bulkJobId = (
+    await db()
+      .insert(backgroundJobs)
+      .values({
+        organizationId,
+        kind: bulkEditModule.BULK_EDIT_JOB,
+        status: "succeeded",
+        requestedByUserId: setterId,
+        input: { changes: [{ field: "priority", value: randomUUID() }] },
+        totalCount: 0,
+        finishedAt: new Date(),
+      })
+      .returning({ id: backgroundJobs.id })
+  )[0].id;
+
   const ended = await actorFor(plain.user);
   await db()
     .update(userSessions)
@@ -1138,6 +1275,17 @@ const notProtected = [
   "readItemWatch",
   "loadPreferences",
   "deleteOldNotifications",
+  // Phase 14: parts of commands and reads that have already checked access.
+  "changeItemField",
+  "fieldPermission",
+  "currentFieldValue",
+  "changeCustomFieldValue",
+  "savedFilterToRun",
+  "quickFilterConditions",
+  "searchIndexBuilding",
+  "filterProblem",
+  "columnInfo",
+  "matchingItemIds",
 ];
 
 it("covers every exported operation", () => {
@@ -1166,6 +1314,9 @@ it("covers every exported operation", () => {
     watchingModule,
     notificationsModule,
     preferencesModule,
+    savedFiltersModule,
+    itemSearchModule,
+    bulkEditModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1463,5 +1614,53 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
     const hidden = await error(() => itemsModule.getItem(db(), actor, { id: itemId }));
     expect(hidden).toEqual({ code: "not_found", message: "Not found or no access." });
     expect(await error(() => itemsModule.getItem(db(), actor, { id: randomUUID() }))).toEqual(hidden);
+  });
+});
+/**
+ * Phase 14's read paths: the list, its counts, a key in a filter, quick find, a saved quick filter on
+ * the board and a bulk edit's selection show each reader only what they can view, and a hidden
+ * item's key gives exactly what a missing one gives (C3).
+ */
+describe("Phase 14 search reads", () => {
+  it.each(BROWSERS)("show %s only items they can view", async (person) => {
+    const actor = actors[person];
+    const sees = IN_RESTRICTION.includes(person);
+    const search = async (text: string) => itemSearchModule.searchItems(db(), actor, { text, projectKey, columns: ["key"] });
+
+    const all = await search("");
+    if (all.outcome !== "ok") throw new Error("the empty filter failed");
+    expect(all.rows.some((row) => row.id === restrictedId)).toBe(sees);
+    const listed = await itemsModule.listProjectItems(db(), actor, { projectKey, sort: "key", descending: false, page: 1 });
+    expect(all.total).toBe(listed.total);
+
+    const hiddenKey = `${projectKey}-${restrictedNumber}`;
+    const missingKey = `${projectKey}-999999`;
+    const byKey = async (key: string) => {
+      const result = await search(`key = ${key}`);
+      return result.outcome === "ok"
+        ? { total: result.total, keys: result.rows.map((row) => row.key) }
+        : { problem: result.problem.message.replace(key, "KEY"), at: result.problem.column };
+    };
+    if (sees) {
+      expect(await byKey(hiddenKey)).toEqual({ total: 1, keys: [hiddenKey] });
+    } else {
+      expect(await byKey(hiddenKey)).toEqual(await byKey(missingKey));
+    }
+
+    const found = await itemSearchModule.quickFind(db(), actor, hiddenKey);
+    expect(found.exact?.key ?? null).toBe(sees ? hiddenKey : null);
+    if (!sees) expect(found).toEqual({ ...(await itemSearchModule.quickFind(db(), actor, missingKey)), items: found.items });
+
+    const board = await boardsModule.getBoard(db(), actor, { projectKey, filters: [], saved: [sharedFilterId], cards: 100 });
+    expect(board.quickFilters).toEqual([{ id: sharedFilterId, name: expect.any(String), error: null }]);
+    expect(board.cards.some((card) => card.id === restrictedId)).toBe(sees);
+
+    const options = await bulkEditModule.getBulkEditOptions(db(), actor, { itemIds: [itemId, restrictedId], text: "" });
+    expect(options.count).toBe(sees ? 2 : 1);
+  });
+
+  it("gives someone outside the share the same answer for a hidden filter and a missing one", async () => {
+    const outcomeOf = async (id: string) => outcome(() => savedFiltersModule.getSavedFilter(db(), actors.user, id));
+    expect(await outcomeOf(privateFilterId)).toBe(await outcomeOf(randomUUID()));
   });
 });

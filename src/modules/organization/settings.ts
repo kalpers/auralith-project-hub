@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Database } from "@/db";
 import { organizations } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
+import { queueJob } from "@/infrastructure/jobs/queue-job";
 import { updateVersioned } from "@/infrastructure/transactions/update-versioned";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
@@ -10,6 +11,8 @@ import { requestEmail } from "@/modules/auth/account-events";
 import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
 import { isTimeZone } from "@/modules/notifications/notification-rules";
 import { requirePermission, type Actor } from "@/modules/permissions/authorize";
+import { SEARCH_REBUILD_JOB, searchJobKinds } from "@/modules/search/entries";
+import { isSearchLanguage, type SearchLanguage } from "@/modules/search/search-rules";
 
 import { countPeopleWithoutTwoStep } from "./users";
 
@@ -22,6 +25,7 @@ export async function getSettings(database: Database, actor: Actor | null) {
         requireTwoStep: organizations.requireTwoStep,
         maxUploadMegabytes: organizations.maxUploadMegabytes,
         timeZone: organizations.timeZone,
+        searchLanguage: organizations.searchLanguage,
         version: organizations.version,
       })
       .from(organizations)
@@ -44,6 +48,8 @@ export async function updateSettings(
     maxUploadMegabytes?: number;
     /** An IANA time zone for due date reminders (Phase 13 C2, D25). Left out, unchanged. */
     timeZone?: string;
+    /** How search finds words (Phase 14 D12). Left out, unchanged. A change rebuilds the index. */
+    searchLanguage?: SearchLanguage;
     expectedVersion: number;
   },
 ): Promise<void> {
@@ -56,6 +62,8 @@ export async function updateSettings(
   }
   const timeZone = input.timeZone;
   if (timeZone !== undefined && !isTimeZone(timeZone)) throw new AppError("validation_failed");
+  const language = input.searchLanguage;
+  if (language !== undefined && !isSearchLanguage(language)) throw new AppError("validation_failed");
   await withTransaction(database, async (tx) => {
     const user = await requirePermission(tx, actor, "organization.manage-settings");
     const [current] = await tx
@@ -74,8 +82,26 @@ export async function updateSettings(
         requireTwoStep: input.requireTwoStep,
         ...(megabytes !== undefined && { maxUploadMegabytes: megabytes }),
         ...(timeZone !== undefined && { timeZone }),
+        ...(language !== undefined && { searchLanguage: language }),
       },
     );
+    if (language !== undefined && language !== current.searchLanguage && isSearchLanguage(current.searchLanguage)) {
+      // Entries written from now on use the new language; the job rebuilds the rest.
+      await queueJob(tx, searchJobKinds, {
+        organizationId: user.organizationId,
+        kind: SEARCH_REBUILD_JOB,
+        input: {},
+        requestedByUserId: user.id,
+      });
+      await writeAuditEvent(tx, {
+        organizationId: user.organizationId,
+        event: "organization.search-language-changed",
+        actor: { type: "user", userId: user.id },
+        target: { type: "organization", id: user.organizationId },
+        details: { from: current.searchLanguage, to: language },
+        requestId: actor!.requestId,
+      });
+    }
     if (timeZone !== undefined && timeZone !== current.timeZone) {
       await writeAuditEvent(tx, {
         organizationId: user.organizationId,

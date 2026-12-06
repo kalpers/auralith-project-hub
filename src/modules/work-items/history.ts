@@ -4,11 +4,15 @@ import { workItemHistory } from "@/db/schema";
 import type { Transaction } from "@/infrastructure/transactions/with-transaction";
 import { announceItemChanged } from "@/modules/notifications/notification-events";
 import { isDocument, newlyMentioned } from "@/modules/notifications/notification-rules";
+import { refreshItemEntry } from "@/modules/search/entries";
 
 import type { RichText } from "./content";
 import type { HistoryField } from "./item-rules";
 
 export type HistoryEntry = { field: HistoryField; from: unknown; to: unknown };
+
+/** Fields whose text full-text search holds (Phase 14 D9, D10). */
+const SEARCHED_FIELDS: ReadonlySet<HistoryField> = new Set(["created", "summary", "description", "labels"]);
 
 /**
  * Who a save tells besides watchers (Phase 13 D8): people it assigns or newly mentions. Assignment
@@ -64,6 +68,8 @@ export async function writeHistory(
       toValue: entry.to ?? null,
     })),
   );
+  // Search holds the new text in the same transaction (Phase 14 D10).
+  if (entries.some((entry) => SEARCHED_FIELDS.has(entry.field))) await refreshItemEntry(tx, item.id);
   if (notice === false) return;
   const named = namedIn(entries);
   await announceItemChanged(tx, item, {

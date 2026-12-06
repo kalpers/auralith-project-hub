@@ -24,6 +24,7 @@ import {
   updateUser,
 } from "@/modules/organization/users";
 import type { Actor } from "@/modules/permissions/authorize";
+import { SEARCH_LANGUAGES } from "@/modules/search/search-rules";
 
 const version = z.coerce.number().int().positive();
 const delivery = z.enum(["email", "shown"]);
@@ -148,6 +149,7 @@ export async function updateSettingsAction(_previous: ActionState, form: FormDat
           .max(MAX_UPLOAD_MEGABYTES)
           .parse(text(form, "maxUploadMegabytes")),
         timeZone: text(form, "timeZone").slice(0, 64),
+        searchLanguage: z.enum(SEARCH_LANGUAGES).parse(text(form, "searchLanguage")),
         expectedVersion: version.parse(text(form, "version")),
       });
       refresh();

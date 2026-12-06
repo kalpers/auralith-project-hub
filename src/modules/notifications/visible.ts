@@ -51,12 +51,31 @@ export function visibleTo(userId: string): SQL {
       when ${notifications.kind} in ('sprint_started', 'sprint_completed')
         then ${holdsOnProject(user, sql`${notifications.projectId}`, "project.browse")}
       when ${notifications.kind} = 'access_requested' then ${answers}
+      when ${notifications.kind} = 'bulk_changed' then ${bulkSeen(user)}
       else ${viewsItem}
     end
     and (${notifications.commentId} is null or exists (
       select 1 from item_comments c where c.id = ${notifications.commentId} and c.deleted_at is null
     ))
   )`;
+}
+
+/** A bulk edit notice shows while the reader can view one of its changed items (Phase 14 C5). */
+function bulkSeen(user: SQL): SQL {
+  return sql`exists (
+    select 1 from bulk_edit_items b
+    where b.job_id = ${notifications.bulkJobId} and b.outcome = 'changed'
+      and ${holdsOnItem(user, sql`b.item_id`, "project.browse")}
+  )`;
+}
+
+/** How many of a bulk edit's changed items the reader can view. */
+function bulkCount(user: SQL): SQL<number | null> {
+  return sql<number | null>`case when ${notifications.bulkJobId} is null then null else (
+    select count(*)::int from bulk_edit_items b
+    where b.job_id = ${notifications.bulkJobId} and b.outcome = 'changed'
+      and ${holdsOnItem(user, sql`b.item_id`, "project.browse")}
+  ) end`;
 }
 
 type Scope = { unreadOnly?: boolean; where?: SQL };
@@ -98,6 +117,8 @@ export async function selectVisible(
       summary: sql<string | null>`case when ${notifications.itemId} is not null and ${holdsOnItem(user, sql`${notifications.itemId}`, "project.browse")} then ${workItems.summary} end`,
       administers: holdsOnProject(user, sql`${notifications.projectId}`, "project.administer"),
       sprintName: sprints.name,
+      bulkJobId: notifications.bulkJobId,
+      bulkCount: bulkCount(user),
       actor: actor.name,
       requester: requester.name,
       commentId: notifications.commentId,
@@ -143,6 +164,7 @@ export async function selectVisible(
     const itemPath = key ? `/items/${key}` : `/projects/${row.projectKey}`;
     let path: string;
     if (row.kind === "access_requested" && administers) path = `/projects/${row.projectKey}/settings/requests`;
+    else if (row.kind === "bulk_changed") path = `/search?bulk=${row.bulkJobId}`;
     else if (row.kind === "sprint_started" || row.kind === "sprint_completed") path = `/projects/${row.projectKey}`;
     else path = `${itemPath}${row.commentId ? `#comment-${row.commentId}` : ""}`;
     return {

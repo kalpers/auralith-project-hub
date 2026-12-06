@@ -166,6 +166,16 @@ const operations: Record<string, { level: Level; run: (actor: Actor | null) => P
         expectedVersion: 0,
       }),
   },
+  "updateSettings: search language": {
+    level: "admin",
+    run: (actor) =>
+      settings.updateSettings(db(), actor, {
+        name: "Name",
+        requireTwoStep: false,
+        searchLanguage: "simple",
+        expectedVersion: 0,
+      }),
+  },
   sendTestEmail: { level: "admin", run: (actor) => settings.sendTestEmail(db(), actor, false) },
 };
 

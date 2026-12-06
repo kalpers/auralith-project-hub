@@ -9,6 +9,7 @@ import { Logo } from "./logo";
 import { Menu, MenuDivider, MenuHeading } from "./menu";
 import { menuItemClass } from "./menu-styles";
 import { adminPlacesFor } from "./nav-items";
+import { QuickFind } from "./quick-find";
 import { SignOutButton } from "./sign-out-button";
 
 export type ShellAccount = {
@@ -29,8 +30,8 @@ const ICONS = {
 
 /**
  * The top bar on every signed-in screen (Phase 3, D7): the name mark, projects and SBUs (Phase 4) and
- * notifications with their unread count (Phase 13 D16) and the person menu. Later phases add search
- * and create here.
+ * notifications with their unread count (Phase 13 D16), quick find (Phase 14 D24) and the person
+ * menu.
  */
 export function AppBar({ account, unread }: { account: ShellAccount; unread: number }) {
   const admin = adminPlacesFor(account.permissions);
@@ -60,6 +61,7 @@ export function AppBar({ account, unread }: { account: ShellAccount; unread: num
           </Link>
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <QuickFind />
           <Link
             href="/notifications"
             className="relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-hover"

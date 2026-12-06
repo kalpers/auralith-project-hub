@@ -20,6 +20,7 @@ import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { RECENT_HOURS } from "@/modules/boards/board-rules";
 import { backlogColumn, sprintSummary } from "@/modules/boards/boards";
 import { rankOrder } from "@/modules/boards/item-ranks";
+import { quickFilterConditions } from "@/modules/filters/saved-filters";
 import { announceProjectChange } from "@/modules/live-updates/live-events";
 import { announceSprint } from "@/modules/notifications/notification-events";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
@@ -523,6 +524,15 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
           and ${visibleEpic(sql`e.id`)})`,
     );
   }
+  // Saved filters chosen as quick filters (Phase 14 D22), under the reader's own access.
+  const { quickFilters, conditions } = await quickFilterConditions(
+    tx,
+    user,
+    project,
+    view.saved ?? [],
+    permissions.has("project.administer"),
+  );
+  filters.push(...conditions);
   const matching = await tx
     .select({ section: section.as("section"), total: count() })
     .from(workItems)
@@ -669,6 +679,8 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
       totals: totalsFor(sprint.id),
     })),
     backlog: { totals: totalsFor(BACKLOG_SECTION) },
+    /** Saved filters on this backlog (Phase 14 D22); an `error` marks one that can't run. */
+    quickFilters,
     rows: rows.map((row) => ({
       id: row.id,
       key: formatItemKey(project.key, row.number),
