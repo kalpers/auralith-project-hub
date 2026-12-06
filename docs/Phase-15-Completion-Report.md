@@ -85,7 +85,7 @@ Reviewed and applied to the development and test databases. `phase-15-upgrade.te
 | `npm run test:unit` | **702 passed** (37 files) |
 | `npm run test:integration` | **3,896 passed**, 1 skipped, none failed (41 files), after the last change. See "Integration runs" |
 | `npm run test:e2e` against `next dev` | Full suite: 90 passed, 4 failed, 15 did not run (the rest of the serial files that failed). Three failures are the carried-over 2-second live checks (Phase 5's two browsers on one item, Phase 10's field removal, Phase 11's live attach). The fourth was `releases.spec.ts`'s archive test: the Archived section is collapsed, and the test hadn't opened it or waited for the archive. After fixing the test, a rerun of those four files: 11 passed, the same 3 live checks failed, 15 did not run. All of these passed against the production build |
-| `npm run test:e2e` with `CI=1` against the production build | Full suite, after the last source change: **108 passed, 1 failed** (109 tests, 14 specs). The failure was Phase 14's bulk edit notice in `search.spec.ts` (see Remaining issues). A rerun of `search.spec.ts` and `releases.spec.ts`: 11 passed |
+| `npm run test:e2e` with `CI=1` against the production build | Full suite, after the last source change: **108 passed, 1 failed** (109 tests, 14 specs). The failure was Phase 14's bulk edit notice in `search.spec.ts` (see "CI fix"). A rerun of `search.spec.ts` and `releases.spec.ts`: 11 passed |
 | `db:generate` | No changes; the migration reviewed |
 | Permission matrix | The item matrix covers every exported operation of the two release modules, for all 15 kinds of actor, and adds a "Phase 15 release reads" check for each reader: version progress, items, the version list, component counts and both filters include the restricted item only for people in it. A version in a hidden project answers like a missing one. It passed with 2,765 tests |
 | Screens and access | Three new pages: `/projects/[key]/releases`, `/projects/[key]/releases/[versionId]` and `/projects/[key]/components`. All need sign-in and a project the reader can browse. Added to `accounts.spec.ts`'s page list and to `look-and-feel.spec.ts`'s screens and phone list; all pass axe in light and dark mode and reflow at 320 px |
@@ -95,7 +95,14 @@ Reviewed and applied to the development and test databases. `phase-15-upgrade.te
 | Atlassian names, icons, colors or copy | None. Icons are Lucide's `Package` and `Blocks`; the wording is this product's own |
 | Rules in `CLAUDE.md` | No `process.env` outside `src/config/`, and no Drizzle in components. Actions only call modules |
 | Secrets | None in the changed and new files |
-| CI | Not run: the owner pushes |
+| CI | First run failed `search.spec.ts`'s bulk edit notice (108 passed, 1 failed). See "CI fix" below. Not yet rerun after the fix |
+
+### CI fix: the bulk edit notice race
+
+- **What failed:** after the push, CI failed `search.spec.ts`'s bulk edit test. The watcher's notice wasn't on their notifications page. It had also failed once locally against the production build, and passed on a rerun. Every other test passed.
+- **Cause:** the test web server runs the background worker, which polls every 5 seconds, although the helper scripts' comments said it doesn't. When the worker claimed the bulk job first, `run-bulk-edits.ts` found nothing to run and delivered notices straight away, before the job had written its notice event. The page then showed "Finished", and the notifications page was read before anything delivered the notice. This came from Phase 14; Phase 15 didn't change it.
+- **Fix, in test helpers only:** `settleBackgroundWork(kinds)` in `tests/helpers/notifications.ts` runs waiting jobs of those kinds and delivers notices. It repeats until no such job is queued or running and no notice event is waiting, or fails after 60 seconds. `run-bulk-edits.ts`, `run-release-moves.ts` and `deliver-notices.ts` use it, and the comments in them and in three specs now say the worker runs. No product code changed.
+- **After the fix, against the production build:** `search.spec.ts`, `notifications.spec.ts` and `releases.spec.ts` together, 21 passed; then `search.spec.ts` alone twice, 6 passed each time.
 
 ### Integration runs
 
@@ -132,7 +139,7 @@ The skipped test is the real-ClamAV check, which runs only with `CLAMAV_HOST` (P
   - A member creates two items with the component and a fix version. They go to Cara. The affects version changes on the item screen, and search finds them by version.
   - The manager opens the version (progress, items, Copy as text), releases it moving the unfinished items, and the next version holds them. A member sees no release controls.
   - Archiving moves the version to Archived and out of the create form's choices.
-  - axe passes on each new screen. `tests/helpers/run-release-moves.ts` runs waiting moves, in case the web process's worker hasn't yet.
+  - axe passes on each new screen. `tests/helpers/run-release-moves.ts` runs waiting moves and waits for any the web process's worker took first.
 - **Older browser specs updated:** `accounts` lists the three pages. `look-and-feel` checks them in both modes and at 320 px; its fixture has a version and a component on the first item.
 
 ## Not tested
@@ -146,7 +153,6 @@ The skipped test is the real-ClamAV check, which runs only with `CLAMAV_HOST` (P
 
 - **`next dev` sign-in loop.** It appeared again on alternate single-spec runs and cleared after deleting `.next/dev`, as in Phase 14.
 - **One unexplained unhandled error** in one of three full integration runs (see Integration runs). All tests passed in that run, and the next full run was clean.
-- **Bulk edit notice race in `search.spec.ts` (Phase 14).** It failed once in the production-build run, and the rerun passed. The test web server does run the background worker, which polls every 5 seconds, although `run-bulk-edits.ts` says it doesn't. If the worker claims the bulk job first, the helper's notice delivery can run before the job ends, so the watcher's notice isn't there yet when the page is read. The same race can affect `run-release-moves.ts`; the releases test checks the result on a fresh page load, after the move. This phase changed nothing here. A fix would wait for the job to finish in the helpers, or turn the worker off for the test server.
 - **Release success message.** The form disappears on success, so the person sees the new state rather than a message (see Architectural decisions). Say if you'd prefer a notice that stays.
 - Carried over: the 2-second live checks on `next dev`, the backlog's "Open the full form" not carrying the sprint, "count everything" at 550 ms, and archived projects, which don't exist yet.
 
@@ -163,7 +169,7 @@ The skipped test is the real-ClamAV check, which runs only with `CLAMAV_HOST` (P
 - **Schema:** the schema index and migration journal; audit event definitions; live event kinds; job kinds.
 - **Modules:** work items (create, read, field changes, history), item rules, notification field names, filter language, fields and compiler, item search (columns and builder options), saved filter rules (bulk changes), bulk edit.
 - **Pages:** the item screen, create item form and page, item actions, item fields and history, the search screen, results list and filter editor, the bulk edit form and report, the project sidebar, `page-data.ts`.
-- **Tests:** the four unit test files above, the item matrix, the seed test, the live hub test, `accounts.spec.ts`, `look-and-feel.spec.ts` and `look-accounts.ts`.
+- **Tests:** the four unit test files above, the item matrix, `tests/helpers/notifications.ts`, `run-bulk-edits.ts` and `deliver-notices.ts` (the CI fix), the comments in `search.spec.ts` and `notifications.spec.ts`, the seed test, the live hub test, `accounts.spec.ts`, `look-and-feel.spec.ts` and `look-accounts.ts`.
 - **Docs:** `accepted-risks.md` (ADMIN-001 scope for C4).
 
 `git status` lists them all.

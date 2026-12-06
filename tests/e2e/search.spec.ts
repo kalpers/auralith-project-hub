@@ -5,8 +5,8 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { testWebProcessEnv } from "../../src/config/tooling-env";
 
-// Search, saved filters, quick filters, quick find and bulk edit (area 8 and 4.5, Phase 14). The
-// test web server runs no worker, so a helper script runs bulk edits and makes notices as it would.
+// Search, saved filters, quick filters, quick find and bulk edit (area 8 and 4.5, Phase 14). A helper
+// script runs bulk edits and makes notices at once, and waits for any the web process's worker took first.
 
 const PASSWORD = "correct horse battery";
 const ADMIN = "ada.search@example.com";

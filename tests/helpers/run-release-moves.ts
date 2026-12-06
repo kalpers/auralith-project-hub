@@ -1,17 +1,16 @@
 import { loadLocalEnv, switchToTestDatabase } from "../../src/config/tooling-env";
-import { closeDatabase, getDatabase } from "../../src/db";
-import { jobKinds } from "../../src/infrastructure/jobs/job-kinds";
-import { runJobs } from "../../src/infrastructure/jobs/run-jobs";
+import { closeDatabase } from "../../src/db";
 import { VERSION_MOVE_JOB } from "../../src/modules/releases/releases";
+import { settleBackgroundWork } from "./notifications";
 
 /**
- * Runs waiting release moves for the browser tests (Phase 15), so a test needn't wait for the web
- * process's worker to poll. Test database only.
+ * Runs waiting release moves for the browser tests (Phase 15), and waits for any the web process's
+ * worker took first. Test database only.
  */
 async function main() {
   loadLocalEnv();
   switchToTestDatabase();
-  await runJobs(getDatabase(), jobKinds, { kinds: [VERSION_MOVE_JOB], limit: 20, maxMilliseconds: 60_000, maxBatches: 100 });
+  await settleBackgroundWork([VERSION_MOVE_JOB]);
   await closeDatabase();
 }
 

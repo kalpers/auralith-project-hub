@@ -7,8 +7,8 @@ import { testWebProcessEnv } from "../../src/config/tooling-env";
 
 // Notifications and watching (area 11, Phase 13): watching an item, the bell and its count, mention,
 // assignment and grouped change notices, opening one at its comment, a restriction hiding notices,
-// email choices and the organization's time zone. The test web server runs no worker, so a helper
-// script makes waiting notices as the worker would.
+// email choices and the organization's time zone. The web process's worker makes notices every 5
+// seconds; a helper script makes waiting ones at once, and waits for any the worker took first.
 
 const PASSWORD = "correct horse battery";
 const ADMIN = "ada.notice@example.com";

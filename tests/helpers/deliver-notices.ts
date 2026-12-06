@@ -1,15 +1,15 @@
 import { loadLocalEnv, switchToTestDatabase } from "../../src/config/tooling-env";
 import { closeDatabase } from "../../src/db";
-import { deliverNotices } from "./notifications";
+import { settleBackgroundWork } from "./notifications";
 
 /**
- * Makes the notices waiting in the outbox, as the worker would, for the browser tests (Phase 13).
- * The test web server runs no worker. Test database only.
+ * Makes the notices waiting in the outbox for the browser tests (Phase 13), and waits for any the
+ * web process's worker took first. Test database only.
  */
 async function main() {
   loadLocalEnv();
   switchToTestDatabase();
-  await deliverNotices();
+  await settleBackgroundWork([]);
   await closeDatabase();
 }
 

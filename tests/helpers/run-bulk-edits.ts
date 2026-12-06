@@ -1,19 +1,16 @@
 import { loadLocalEnv, switchToTestDatabase } from "../../src/config/tooling-env";
-import { closeDatabase, getDatabase } from "../../src/db";
-import { jobKinds } from "../../src/infrastructure/jobs/job-kinds";
-import { runJobs } from "../../src/infrastructure/jobs/run-jobs";
+import { closeDatabase } from "../../src/db";
 import { BULK_EDIT_JOB } from "../../src/workflows/bulk-edit";
-import { deliverNotices } from "./notifications";
+import { settleBackgroundWork } from "./notifications";
 
 /**
- * Runs waiting bulk edits and makes their notices, as the worker would, for the browser tests
- * (Phase 14). The test web server runs no worker. Test database only.
+ * Runs waiting bulk edits and makes their notices for the browser tests (Phase 14), and waits for
+ * any the web process's worker took first. Test database only.
  */
 async function main() {
   loadLocalEnv();
   switchToTestDatabase();
-  await runJobs(getDatabase(), jobKinds, { kinds: [BULK_EDIT_JOB], limit: 20, maxMilliseconds: 60_000, maxBatches: 100 });
-  await deliverNotices();
+  await settleBackgroundWork([BULK_EDIT_JOB]);
   await closeDatabase();
 }
 
