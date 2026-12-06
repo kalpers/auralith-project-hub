@@ -18,6 +18,33 @@ type Option = { id: string; name: string };
 type TypeOption = Option & { level?: string };
 type EpicOption = { id: string; key: string; summary: string; done: boolean };
 
+/** Check boxes for components or versions (Phase 15 D19), left out when there are none. */
+function Choices({
+  legend,
+  name,
+  choices,
+}: {
+  legend: string;
+  name: string;
+  choices: (Option & { state?: string })[];
+}) {
+  if (choices.length === 0) return null;
+  return (
+    <fieldset className="w-full">
+      <legend className="mb-1 text-sm font-medium">{legend}</legend>
+      <div className="grid max-h-48 gap-1 overflow-y-auto sm:grid-cols-2">
+        {choices.map((choice) => (
+          <label key={choice.id} className="flex min-h-8 items-center gap-2 text-sm">
+            <input type="checkbox" name={name} value={choice.id} />
+            {choice.name}
+            {choice.state === "released" ? " (released)" : ""}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * Create an item, a subtask, or an epic's child (2.1 to 2.5, D8, D16, D23; Phase 9 D6). A new
  * story, task or bug can join an epic; an epic can't.
@@ -37,6 +64,8 @@ export function CreateItemForm({
   summary = "",
   mayAttach = false,
   maxUploadMegabytes = 100,
+  components = [],
+  versions = [],
 }: {
   projectId: string;
   parentId: string | null;
@@ -56,6 +85,9 @@ export function CreateItemForm({
   /** Files and pasted images, uploaded before the item exists (Phase 11 D18). */
   mayAttach?: boolean;
   maxUploadMegabytes?: number;
+  /** The project's components and versions to choose from (Phase 15 D19); none for a subtask's versions. */
+  components?: Option[];
+  versions?: (Option & { state: string })[];
 }) {
   const uploads = mayAttach ? { place: { projectId }, maxMegabytes: maxUploadMegabytes } : undefined;
   const [typeId, setTypeId] = useState(types[0]?.id ?? "");
@@ -152,6 +184,9 @@ export function CreateItemForm({
         required={false}
         hint="Separate labels with spaces or commas."
       />
+      <Choices legend="Components (optional)" name="componentId" choices={components} />
+      <Choices legend="Fix versions (optional)" name="fixVersionId" choices={versions} />
+      <Choices legend="Affects versions (optional)" name="affectsVersionId" choices={versions} />
       <Field label="Start date (optional)" name="startDate" type="date" required={false} />
       <Field label="Due date (optional)" name="dueDate" type="date" required={false} />
       <Field

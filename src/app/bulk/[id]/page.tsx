@@ -28,6 +28,9 @@ const FIELD_LABELS: Record<string, string> = {
   dueDate: "due date",
   startDate: "start date",
   sprint: "sprint",
+  components: "components",
+  fixVersions: "fix versions",
+  affectsVersions: "affects versions",
   custom: "custom fields",
   transition: "status",
 };

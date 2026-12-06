@@ -119,6 +119,10 @@ export async function createItemAction(_previous: ActionState, form: FormData) {
         : null,
       // Files uploaded on the form, attached now (Phase 11 D18).
       attachmentIds: ids(form, "attachmentId"),
+      // Phase 15 D19.
+      components: ids(form, "componentId"),
+      fixVersions: ids(form, "fixVersionId"),
+      affectsVersions: ids(form, "affectsVersionId"),
       requestKey: id(form, "requestKey"),
     });
     created = result.key;

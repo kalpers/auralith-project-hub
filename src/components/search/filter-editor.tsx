@@ -12,6 +12,7 @@ import {
   FIELD_DEFINITIONS,
   SPRINT_STATES,
   STANDARD_FIELDS,
+  VERSION_STATE_VALUES,
   type ValueKind,
 } from "@/modules/filters/filter-fields";
 import {
@@ -26,6 +27,9 @@ import {
 
 export type FilterOptions = {
   projects: { key: string; name: string }[];
+  /** Names in projects the reader can browse (Phase 15 D23). */
+  components: string[];
+  versions: string[];
   statuses: string[];
   types: string[];
   priorities: string[];
@@ -77,6 +81,10 @@ function suggestions(kind: ValueKind, options: FilterOptions): string[] {
       return ["me"];
     case "sprint":
       return [...SPRINT_STATES];
+    case "component":
+      return options.components;
+    case "version":
+      return [...VERSION_STATE_VALUES, ...options.versions];
     case "boolean":
       return ["yes", "no"];
     case "date":

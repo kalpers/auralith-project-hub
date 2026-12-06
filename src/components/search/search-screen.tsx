@@ -1,5 +1,6 @@
 import { ExternalLink, X } from "lucide-react";
 import Link from "next/link";
+import { Fragment } from "react";
 
 import { copyFilterAction, saveFilterAction, updateFilterAction } from "@/app/search/actions";
 import { ActionForm } from "@/components/action-form";
@@ -323,6 +324,24 @@ function ItemPanel({ panel, closeHref }: { panel: NonNullable<Loaded["panel"]>; 
             <dd>{panel.reporter.name}</dd>
             <dt className="text-muted">Due</dt>
             <dd>{panel.dueDate ? <DateText value={panel.dueDate} /> : <span className="text-muted">None</span>}</dd>
+            {(
+              [
+                ["Components", panel.releases.components],
+                ["Fix versions", panel.releases.fixVersions],
+                ["Affects versions", panel.releases.affectsVersions],
+              ] as const
+            ).map(([label, list]) => (
+              <Fragment key={label}>
+                <dt className="text-muted">{label}</dt>
+                <dd>
+                  {list.length === 0 ? (
+                    <span className="text-muted">None</span>
+                  ) : (
+                    list.map((entry) => entry.name).join(", ")
+                  )}
+                </dd>
+              </Fragment>
+            ))}
           </dl>
           <h3 className="mt-4 mb-1 text-sm font-semibold">Description</h3>
           {panel.description ? (

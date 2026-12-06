@@ -52,6 +52,7 @@ import {
 } from "@/modules/filters/saved-filters";
 import { filterOptions, searchItems, type SearchInput } from "@/modules/search/item-search";
 import { getBulkEdit, getBulkEditOptions } from "@/workflows/bulk-edit";
+import { getVersion, listComponents, listVersions } from "@/modules/releases/releases";
 
 import { loadForPage } from "./current-actor";
 
@@ -340,3 +341,15 @@ export const loadBulkNewPage = (actor: Actor, input: { itemIds: string[] | null;
 
 export const loadBulkPage = (actor: Actor, jobId: string) =>
   loadForPage(() => getBulkEdit(getDatabase(), actor, jobId));
+
+/** A project's versions (Phase 15 D18). */
+export const loadReleasesPage = (actor: Actor, key: string) =>
+  loadForPage(() => listVersions(getDatabase(), actor, { projectKey: key }));
+
+/** One version with a page of its items (D14 to D18). */
+export const loadVersionPage = (actor: Actor, key: string, versionId: string, page: number) =>
+  loadForPage(() => getVersion(getDatabase(), actor, { projectKey: key, versionId, page }));
+
+/** A project's components (D18). */
+export const loadComponentsPage = (actor: Actor, key: string) =>
+  loadForPage(() => listComponents(getDatabase(), actor, { projectKey: key }));

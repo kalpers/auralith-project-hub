@@ -41,6 +41,9 @@ const FIELD_NAMES: Record<
   parent: "epic",
   "time-remaining": "remaining time",
   "original-estimate": "original estimate",
+  components: "components",
+  fixVersions: "fix versions",
+  affectsVersions: "affects versions",
 };
 
 function shown(field: HistoryField, value: Value): ReactNode {

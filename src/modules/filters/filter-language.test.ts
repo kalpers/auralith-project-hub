@@ -153,3 +153,19 @@ describe("writing filters back (D8, D19)", () => {
     expect(closest("zzzzzz", ["status"])).toBeNull();
   });
 });
+
+describe("components and versions (Phase 15 D22)", () => {
+  it("reads fix version and affects version as one field each", () => {
+    const [fix, affects, component] = conditionsOf(
+      parseFilter('fix version = "1.0" and affects version is empty and component in (Web, API)').where,
+    );
+    expect(fix.field).toMatchObject({ name: "fix version", quoted: false });
+    expect(affects.field).toMatchObject({ name: "affects version", quoted: false });
+    expect(component.field).toMatchObject({ name: "component", quoted: false });
+  });
+
+  it("keeps a field called fix or affects on its own when version doesn't follow", () => {
+    const [fix] = conditionsOf(parseFilter('"fix" = yes').where);
+    expect(fix.field).toMatchObject({ name: "fix", quoted: true });
+  });
+});

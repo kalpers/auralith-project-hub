@@ -62,6 +62,15 @@ import {
   transitionsFrom,
 } from "@/modules/workflows/workflow-rules";
 import { initialStatusId, listResolutions, loadWorkflow } from "@/modules/workflows/workflows";
+import {
+  componentDefaultAssignee,
+  itemListIds,
+  itemReleases,
+  releaseChoices,
+  releaseNames,
+  writeItemList,
+} from "@/modules/releases/item-releases";
+import { MAX_ITEM_COMPONENTS, MAX_ITEM_VERSIONS, normalizeIdList } from "@/modules/releases/release-rules";
 
 import {
   CONTENT_SCHEMA,
@@ -76,6 +85,8 @@ import {
   CHILD_PAGE,
   datesInOrder,
   formatItemKey,
+  ID_LIST_FIELDS,
+  isIdListField,
   mayChangeType,
   mayHaveParent,
   normalizeDueDate,
@@ -265,6 +276,9 @@ export async function getCreateItemOptions(
       // Files and pasted images, uploaded before the item exists (Phase 11 D18).
       mayAttach: permissions.has("items.attach"),
       maxUploadMegabytes: await maxUploadMegabytes(tx, project.organizationId),
+      /** Components and versions to choose from (Phase 15 D19); subtasks take no versions (D11). */
+      releases: await releaseChoices(tx, project.id),
+      choosesVersions: !subtask,
     };
   });
 }
@@ -293,6 +307,10 @@ export type CreateItemInput = {
   sprintId?: string | null;
   /** The creator's pending uploads from the create form, attached to the new item (Phase 11 D18). */
   attachmentIds?: string[];
+  /** Phase 15 D4, D10, D19. Left out, none. Subtasks take no versions (D11). */
+  components?: string[];
+  fixVersions?: string[];
+  affectsVersions?: string[];
   requestKey: string;
 };
 
@@ -489,16 +507,25 @@ export async function createItem(
         // After the restriction, so people chosen in fields must be able to see the item (Phase 10 D8).
         await writeNewItemFields(tx, item, input.fields ?? {}, settle);
         await attachPendingUploads(tx, item, user.id, input.attachmentIds ?? []);
-        // After the restriction, so the assignee must be able to see the item (D6).
-        if (input.assigneeUserId) {
-          await assertAssignable(tx, item.id, input.assigneeUserId);
+        // Components and versions (Phase 15 D19), of this project; versions not for subtasks (D11).
+        const lists = {
+          components: await writeItemList(tx, item, type.level, "components", input.components ?? [], []),
+          fixVersions: await writeItemList(tx, item, type.level, "fixVersions", input.fixVersions ?? [], []),
+          affectsVersions: await writeItemList(tx, item, type.level, "affectsVersions", input.affectsVersions ?? [], []),
+        };
+        // After the restriction, so the assignee must be able to see the item (D6). With none
+        // chosen, its components' default assignee (1.5, Phase 15 D3).
+        if (input.assigneeUserId) await assertAssignable(tx, item.id, input.assigneeUserId);
+        const assigneeUserId =
+          input.assigneeUserId ?? (await componentDefaultAssignee(tx, item.id, lists.components));
+        if (assigneeUserId) {
           await tx
             .update(workItems)
-            .set({ assigneeUserId: input.assigneeUserId })
+            .set({ assigneeUserId })
             .where(eq(workItems.id, item.id));
         }
         // The reporter and assignee watch it (11.1, Phase 13 D2).
-        await autoWatch(tx, item, [user.id, input.assigneeUserId]);
+        await autoWatch(tx, item, [user.id, assigneeUserId]);
         // People mentioned in its text, as stored (Phase 13 D8).
         const longText = await tx
           .select({ value: workItemFieldValues.richValue })
@@ -520,7 +547,11 @@ export async function createItem(
           ...(parent && type.level === "standard"
             ? [{ field: "parent" as const, from: null, to: parent.item.id }]
             : []),
-        ], { assigned: input.assigneeUserId ?? null, mentioned });
+          // Components and versions from the start, so a version's scope can be rebuilt (Phase 15).
+          ...ID_LIST_FIELDS.flatMap((field) =>
+            lists[field].length > 0 ? [{ field, from: [] as string[], to: lists[field] }] : [],
+          ),
+        ], { assigned: assigneeUserId ?? null, mentioned });
         await announceItemChange(tx, {
           projectId: project.id,
           itemId: item.id,
@@ -744,6 +775,9 @@ export async function getItem(
       commentImages: await commentImageBodies(tx, item.id),
       /** Original estimate, time spent and remaining (9.5, Phase 12 D19). */
       time: await itemTime(tx, item, project.estimateUnit, permissions),
+      /** Components and versions; a subtask's versions are its parent's (Phase 15 D11, D19). */
+      releases: await itemReleases(tx, item, level),
+      releaseChoices: mayEdit ? await releaseChoices(tx, project.id) : { components: [], versions: [] },
     };
   });
 }
@@ -976,9 +1010,21 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
     };
     // Attachments by name, "(removed)" once removed (Phase 11 D15).
     const files = await attachmentNames(tx, item.id, idsOf("attachment"));
+    // Components and versions by their current names, "(deleted)" once deleted (Phase 15 D13).
+    const listIds = rows
+      .filter((row) => isIdListField(row.field))
+      .flatMap((row) => [row.from, row.to])
+      .flatMap((value) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []));
+    const listNames = await releaseNames(tx, listIds);
     const show = (field: string, value: unknown): HistoryValue => {
       if (field === "custom-field") return showCustom(value);
       if (value === null || value === undefined) return null;
+      if (isIdListField(field)) {
+        return (Array.isArray(value) ? value : []).map((id) => {
+          const named = listNames.get(id as string);
+          return named ? `${named.name}${named.deleted ? " (deleted)" : ""}` : "";
+        });
+      }
       if (field === "attachment") {
         const file = files[value as string];
         return file ? `${file.name}${file.removed ? " (removed)" : ""}` : "";
@@ -1028,6 +1074,9 @@ const FIELD_PERMISSION: Record<EditableField, ProjectPermission> = {
   startDate: "items.edit",
   dueDate: "items.edit",
   estimate: "items.edit",
+  components: "items.edit",
+  fixVersions: "items.edit",
+  affectsVersions: "items.edit",
 };
 
 async function currentValue(tx: Transaction, item: ItemRow, field: EditableField): Promise<unknown> {
@@ -1048,6 +1097,10 @@ async function currentValue(tx: Transaction, item: ItemRow, field: EditableField
       return item.dueDate;
     case "estimate":
       return item.estimate;
+    case "components":
+    case "fixVersions":
+    case "affectsVersions":
+      return itemListIds(tx, item.id, field);
     case "labels":
       return (
         await tx
@@ -1198,9 +1251,20 @@ export async function changeItemField(
         changes.estimate = next as number | null;
         break;
       }
+      case "components":
+      case "fixVersions":
+      case "affectsVersions": {
+        next = normalizeIdList(value, input.field === "components" ? MAX_ITEM_COMPONENTS : MAX_ITEM_VERSIONS);
+        if (!next) throw invalid();
+        break;
+      }
     }
     if (sameFieldValue(input.field, next, current) && input.field !== "labels") {
       return { entry: null, imagesLeftOut };
+    }
+    if (isIdListField(input.field)) {
+      // Same project, not archived when new, none on a subtask for versions (Phase 15 D11, D12).
+      next = await writeItemList(tx, item, level, input.field, next, current as string[]);
     }
     if (input.field === "labels") {
       // A change of case alone is still a change people may want.

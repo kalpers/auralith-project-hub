@@ -7,6 +7,7 @@ import {
   PROJECT_TEMPLATES,
 } from "@/modules/permissions/project-permissions";
 import { FIELD_TYPES } from "@/modules/fields/field-rules";
+import { BULK_FIELD_NAMES } from "@/modules/filters/saved-filter-rules";
 import { COMPLETION_DESTINATIONS } from "@/modules/sprints/sprint-rules";
 import { ITEM_LEVELS } from "@/modules/work-items/item-rules";
 
@@ -164,10 +165,19 @@ export const auditEventDefinitions = {
   "items.bulk-edit-started": z.strictObject({
     count,
     projectIds: ids,
-    fields: z.array(
-      z.enum(["assignee", "priority", "labels", "dueDate", "startDate", "sprint", "custom", "transition"]),
-    ).max(10),
+    fields: z.array(z.enum(BULK_FIELD_NAMES)).max(10),
   }),
+  // Releases and components (Phase 15 D27): the version or component is the target; IDs only,
+  // never names or descriptions.
+  "versions.released": z.strictObject({
+    moveTo: z.uuid().nullable(),
+    jobId: z.uuid().nullable(),
+  }),
+  "versions.unreleased": none,
+  "versions.archived": none,
+  "versions.unarchived": none,
+  "versions.deleted": none,
+  "components.deleted": none,
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

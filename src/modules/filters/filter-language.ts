@@ -10,7 +10,7 @@
  * and       := unary (AND unary)*
  * unary     := NOT unary | "(" expr ")" | condition
  * condition := field op value | field [NOT] IN list | field IS [NOT] EMPTY
- * field     := word | "status category" | "quoted name"
+ * field     := word | "status category" | "fix version" | "affects version" | "quoted name"
  * list      := "(" value ("," value)* ")"
  * sort      := field [ASC | DESC]
  * ```
@@ -27,6 +27,13 @@ export type Operator = (typeof OPERATORS)[number];
 
 /** Words with a meaning of their own, matched in any case. As a value they need quotes. */
 export const KEYWORDS = ["and", "or", "not", "in", "is", "empty", "order", "by", "asc", "desc"] as const;
+
+/** Fields written as two words, by their first word. Either word alone is still a field name of its own. */
+const TWO_WORD_FIELDS: Readonly<Record<string, string>> = {
+  status: "category",
+  fix: "version",
+  affects: "version",
+};
 
 export type Span = { start: number; end: number };
 export type FilterValue = Span & { text: string; quoted: boolean };
@@ -258,10 +265,11 @@ class Parser {
     if (token.type !== "word" || anyKeyword(token)) this.expected("a field");
     this.next();
     const name = token.text.toLowerCase();
-    // The one field of two words (8.1's example).
-    if (name === "status" && this.peek().type === "word" && this.peek().text.toLowerCase() === "category") {
-      const second = this.next();
-      return { name: "status category", quoted: false, start: token.start, end: second.end };
+    // Fields of two words: 8.1's example, and versions (Phase 15 D21).
+    const second = Object.hasOwn(TWO_WORD_FIELDS, name) ? TWO_WORD_FIELDS[name] : undefined;
+    if (second && this.peek().type === "word" && this.peek().text.toLowerCase() === second) {
+      const end = this.next().end;
+      return { name: `${name} ${second}`, quoted: false, start: token.start, end };
     }
     return { name, quoted: false, start: token.start, end: token.end };
   }

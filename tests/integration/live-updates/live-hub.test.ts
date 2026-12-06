@@ -15,6 +15,10 @@ import { LiveHub, openLiveTopic, type LiveStream } from "@/modules/live-updates/
 import type { LiveMessage } from "@/modules/live-updates/live-rules";
 import { removeSbuMember } from "@/modules/sbus/sbus";
 import { createSprint } from "@/modules/sprints/sprints";
+import { createComponent, createVersion, VERSION_MOVE_JOB } from "@/modules/releases/releases";
+import { jobKinds } from "@/infrastructure/jobs/job-kinds";
+import { runJobs } from "@/infrastructure/jobs/run-jobs";
+import { releaseVersion } from "@/workflows/release-version";
 import { setItemEpic } from "@/modules/work-items/hierarchy";
 import { addItemLink } from "@/modules/work-items/links";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
@@ -549,5 +553,41 @@ describe("custom fields (Phase 10 D19)", () => {
     // A stream on a project nobody can see may be closed by a recheck, but hears nothing of these.
     expect(elsewhere.messages.filter((message) => message.type !== "access.lost")).toEqual([]);
     expect(JSON.stringify(aliceList.messages)).not.toContain("Seen");
+  });
+});
+
+describe("releases and components (Phase 15 D21)", () => {
+  it("tells open screens to refresh when versions or components change, and readers of moved items, with IDs only", async () => {
+    // A fresh reader, so earlier tests' streams don't count toward the session's limit.
+    const reader = await person();
+    await grantRole(projectId, { type: "user", id: reader.user.id }, "member");
+    await settle();
+    const bobList = listen(reader.actor, { kind: "project", projectId });
+    const details = { description: "", startDate: null, releaseDate: null };
+    const { versionId: from } = await createVersion(db(), admin.actor, { projectId, details: { name: `Live ${randomUUID().slice(0, 6)}`, ...details } });
+    const { versionId: to } = await createVersion(db(), admin.actor, { projectId, details: { name: `Live ${randomUUID().slice(0, 6)}`, ...details } });
+    await createComponent(db(), admin.actor, { projectId, details: { name: `Live ${randomUUID().slice(0, 6)}`, description: "", defaultAssigneeUserId: null } });
+    await eventually(() => bobList.messages.length >= 3, "the refreshes");
+    await settle();
+    expect(bobList.messages).toEqual([{ type: "project.refresh" }, { type: "project.refresh" }, { type: "project.refresh" }]);
+
+    const item = await createTestItem(alice.actor, projectId, { fixVersions: [from] });
+    const hidden = await createTestItem(alice.actor, projectId, {
+      fixVersions: [from],
+      restriction: { userIds: [alice.user.id], groupIds: [] },
+    });
+    await settle();
+    bobList.messages.length = 0;
+    const bobScreen = listen(reader.actor, { kind: "item", projectId, itemId: item.itemId });
+    const bobHidden = listen(reader.actor, { kind: "item", projectId, itemId: hidden.itemId });
+    await releaseVersion(db(), admin.actor, { versionId: from, expectedVersion: 1, releaseDate: "2026-12-01", moveTo: to, requestKey: randomUUID() });
+    await runJobs(db(), jobKinds, { kinds: [VERSION_MOVE_JOB], limit: 5, maxMilliseconds: 60_000, maxBatches: 100 });
+    await eventually(() => bobScreen.messages.length > 0, "the move");
+    await settle();
+    expect(bobScreen.messages).toContainEqual({ type: "item.changed", itemId: item.itemId });
+    expect(bobScreen.messages.every((m) => m.type === "project.refresh" || ("itemId" in m && m.itemId === item.itemId))).toBe(true);
+    expect(bobHidden.messages.filter((m) => m.type === "item.changed")).toEqual([]);
+    expect(bobList.messages).toEqual(expect.arrayContaining([{ type: "project.refresh" }, { type: "item.changed", itemId: item.itemId }]));
+    expect(JSON.stringify(bobList.messages)).not.toContain(hidden.itemId);
   });
 });

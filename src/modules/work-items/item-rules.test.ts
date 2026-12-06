@@ -175,6 +175,14 @@ describe("per-field conflicts (2.9, D15)", () => {
     expect(sameFieldValue("labels", ["b", "A"], ["a", "B"])).toBe(true);
     expect(sameFieldValue("labels", ["a"], ["a", "b"])).toBe(false);
   });
+
+  it("compares components and versions as sets of IDs (Phase 15 D4, D10)", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    expect(sameFieldValue("components", [b, a], [a, b])).toBe(true);
+    expect(sameFieldValue("fixVersions", [a], [a, b])).toBe(false);
+    expect(sameFieldValue("affectsVersions", [], [])).toBe(true);
+  });
 });
 
 describe("start and due dates (Phase 9 C1, D20)", () => {

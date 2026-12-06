@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Database } from "@/db";
@@ -8,7 +8,9 @@ import {
   customFields,
   itemTypes,
   priorities,
+  projectComponents,
   projects,
+  projectVersions,
   resolutions,
   sprints,
   users,
@@ -42,10 +44,12 @@ import { requireUser, type Actor, type AuthorizedUser } from "@/modules/permissi
 import { getItemPermissions, holdsOnItem, itemFilter, type AuthorizedItem } from "@/modules/permissions/item-access";
 import { holdsOnProject } from "@/modules/permissions/project-access";
 import type { ProjectPermission } from "@/modules/permissions/project-permissions";
+import { releaseChoices } from "@/modules/releases/item-releases";
+import { changedIds, mayChooseVersion } from "@/modules/releases/release-rules";
 import { lockSprintForPlanning, SprintRefusedError } from "@/modules/sprints/sprints";
 import { matchingItemIds } from "@/modules/search/item-search";
 import { writeHistory, type HistoryEntry } from "@/modules/work-items/history";
-import { formatItemKey } from "@/modules/work-items/item-rules";
+import { formatItemKey, type IdListField } from "@/modules/work-items/item-rules";
 import { changeItemField, currentFieldValue } from "@/modules/work-items/work-items";
 
 import { applyTransition, TransitionRefusedError } from "./transition-item";
@@ -146,6 +150,21 @@ async function editItem(tx: Transaction, user: AuthorizedUser, itemId: string, c
         const next =
           change.field === "labels-add" ? changedLabels(current, change.value, []) : changedLabels(current, [], change.value);
         const { entry } = await changeItemField(tx, authorized, "labels", next, current);
+        if (entry) entries.push(entry);
+        break;
+      }
+      case "components-add":
+      case "components-remove":
+      case "fixVersions-add":
+      case "fixVersions-remove":
+      case "affectsVersions-add":
+      case "affectsVersions-remove": {
+        // Phase 15 D24: as the item screen saves them; subtasks follow their parent's versions.
+        const [field, how] = change.field.split("-") as [IdListField, "add" | "remove"];
+        if (field !== "components" && row.level === "subtask") throw new Skip("subtask-versions");
+        const current = (await currentFieldValue(tx, item, field)) as string[];
+        const next = how === "add" ? changedIds(current, change.value, []) : changedIds(current, [], change.value);
+        const { entry } = await changeItemField(tx, authorized, field, next, current);
         if (entry) entries.push(entry);
         break;
       }
@@ -434,6 +453,43 @@ async function checkChanges(tx: Transaction, user: AuthorizedUser, changes: read
         if (!priority) throw invalid();
         break;
       }
+      case "components-add":
+      case "components-remove": {
+        // Components belong to one project, so the items must too (Phase 15 D24).
+        if (projectIds.length !== 1) throw invalid();
+        const found = await tx
+          .select({ id: projectComponents.id })
+          .from(projectComponents)
+          .where(
+            and(
+              inArray(projectComponents.id, change.value),
+              eq(projectComponents.projectId, projectIds[0]),
+              isNull(projectComponents.deletedAt),
+            ),
+          );
+        if (found.length !== new Set(change.value).size) throw invalid();
+        break;
+      }
+      case "fixVersions-add":
+      case "fixVersions-remove":
+      case "affectsVersions-add":
+      case "affectsVersions-remove": {
+        if (projectIds.length !== 1) throw invalid();
+        const found = await tx
+          .select({ id: projectVersions.id, state: projectVersions.state })
+          .from(projectVersions)
+          .where(
+            and(
+              inArray(projectVersions.id, change.value),
+              eq(projectVersions.projectId, projectIds[0]),
+              isNull(projectVersions.deletedAt),
+            ),
+          );
+        if (found.length !== new Set(change.value).size) throw invalid();
+        // Archived versions can be removed but not newly given (D12).
+        if (change.field.endsWith("-add") && found.some((version) => !mayChooseVersion(version.state))) throw invalid();
+        break;
+      }
       case "sprint":
         if (projectIds.length !== 1) throw invalid();
         if (change.value) {
@@ -631,6 +687,8 @@ export async function getBulkEditOptions(
             .where(and(eq(sprints.projectId, single.id), sql`${sprints.deletedAt} is null`, sql`${sprints.state} <> 'completed'`))
             .orderBy(asc(sprints.state), asc(sprints.position))
         : [];
+    // Components and versions of the one project the items are in (Phase 15 D24).
+    const releases = single ? await releaseChoices(tx, single.id) : { components: [], versions: [] };
     const fields = ids.length
       ? await tx
           .selectDistinct({ id: customFields.id, name: customFields.name, type: customFields.type })
@@ -659,6 +717,8 @@ export async function getBulkEditOptions(
       statuses,
       resolutions: resolutionList,
       sprints: sprintList,
+      components: releases.components,
+      versions: releases.versions,
       fields: fields
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((field) => ({

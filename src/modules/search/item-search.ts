@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { Database } from "@/db";
@@ -6,8 +6,10 @@ import {
   backgroundJobs,
   itemTypes,
   priorities,
+  projectComponents,
   projectItemTypeFields,
   projects,
+  projectVersions,
   resolutions,
   savedFilters,
   users,
@@ -36,6 +38,7 @@ import { savedFilterToRun } from "@/modules/filters/saved-filters";
 import { readableFilter } from "@/modules/permissions/filter-access";
 import { itemFilter } from "@/modules/permissions/item-access";
 import { projectFilter, requireProjectPermission } from "@/modules/permissions/project-access";
+import { readItemReleases } from "@/modules/releases/item-releases";
 import { visibleItems } from "@/modules/work-items/hierarchy";
 import { formatItemKey } from "@/modules/work-items/item-rules";
 
@@ -137,6 +140,12 @@ async function readRows(tx: Transaction, userId: string, ids: string[], columns:
     .from(workItemLabels)
     .where(inArray(workItemLabels.itemId, ids))
     .orderBy(asc(sql`lower(${workItemLabels.label})`));
+  // Components and versions by name; a subtask's versions are its parent's (Phase 15 D11, D22).
+  const releases = await readItemReleases(
+    tx,
+    ids,
+    new Map(rows.flatMap((row) => (row.level === "subtask" && row.parentId ? [[row.id, row.parentId] as const] : []))),
+  );
   // A parent or epic shows only when the reader can view it (Phase 9 C3).
   const shown = await visibleItems(
     tx,
@@ -183,6 +192,9 @@ async function readRows(tx: Transaction, userId: string, ids: string[], columns:
         ...shownRow,
         key: formatItemKey(row.projectKey, row.number),
         labels: labels.filter((label) => label.itemId === id).map((label) => label.label),
+        components: (releases.get(id)?.components ?? []).map((entry) => entry.name),
+        fixVersions: (releases.get(id)?.fixVersions ?? []).map((entry) => entry.name),
+        affectsVersions: (releases.get(id)?.affectsVersions ?? []).map((entry) => entry.name),
         parentKey: row.parentId && row.parentId !== row.epicId ? (shown.get(row.parentId)?.key ?? null) : null,
         epicKey: row.epicId ? (shown.get(row.epicId)?.key ?? null) : null,
         custom,
@@ -439,8 +451,31 @@ export async function filterOptions(database: Database, actor: Actor | null) {
           .where(eq(table.organizationId, user.organizationId))
           .orderBy(asc(table.name))
       ).map((row) => row.name);
+    // Components and versions of projects the reader can browse, archived versions last (Phase 15 D23).
+    const browsable = and(isNull(projectComponents.deletedAt), projectFilter(user.id, "project.browse"));
+    const componentRows = await tx
+      .selectDistinct({ name: projectComponents.name })
+      .from(projectComponents)
+      .innerJoin(projects, eq(projects.id, projectComponents.projectId))
+      .where(and(eq(projects.organizationId, user.organizationId), browsable))
+      .orderBy(asc(projectComponents.name));
+    const versionRows = await tx
+      .select({ name: projectVersions.name, archived: sql<boolean>`bool_and(${projectVersions.state} = 'archived')` })
+      .from(projectVersions)
+      .innerJoin(projects, eq(projects.id, projectVersions.projectId))
+      .where(
+        and(
+          eq(projects.organizationId, user.organizationId),
+          isNull(projectVersions.deletedAt),
+          projectFilter(user.id, "project.browse"),
+        ),
+      )
+      .groupBy(projectVersions.name)
+      .orderBy(sql`bool_and(${projectVersions.state} = 'archived')`, asc(projectVersions.name));
     return {
       projects: projectRows,
+      components: componentRows.map((row) => row.name),
+      versions: versionRows.map((row) => row.name),
       statuses: statusRows.map((row) => row.name),
       types: await named(itemTypes),
       priorities: await named(priorities),

@@ -46,6 +46,8 @@ import * as workflowsModule from "@/modules/workflows/workflows";
 import * as savedFiltersModule from "@/modules/filters/saved-filters";
 import * as itemSearchModule from "@/modules/search/item-search";
 import * as bulkEditModule from "@/workflows/bulk-edit";
+import * as releasesModule from "@/modules/releases/releases";
+import * as releaseVersionModule from "@/workflows/release-version";
 import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
 import * as planItemsModule from "@/workflows/plan-items";
@@ -139,6 +141,9 @@ let restrictedSubtaskId: string;
 let sharedFilterId: string;
 let privateFilterId: string;
 let bulkJobId: string;
+let versionId: string;
+let versionName: string;
+let componentId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -205,6 +210,8 @@ const authorOrAdmin: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"],
 const restrictedAuthor: Rule = { allowed: ["owning SBU member"], refusal: "not_found", visible: IN_RESTRICTION };
 /** Phase 13: a notification is its recipient's alone; anyone else gets "not found" (D15). */
 const recipientOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found" };
+/** Phase 15: "manage releases" is an administrator's by default; components are project administration. */
+const releaseManagers: Rule = administer;
 /** Phase 14: a saved filter is changed only by its owner, a bulk edit seen only by its requester. */
 const ownerOnly: Rule = recipientOnly;
 
@@ -833,6 +840,67 @@ const operations: Record<string, Operation> = {
   getBulkEdit: { rule: ownerOnly, run: (actor) => bulkEditModule.getBulkEdit(db(), actor, bulkJobId) },
   // The job has finished, so an allowed cancel changes nothing.
   cancelBulkEdit: { rule: ownerOnly, run: (actor) => bulkEditModule.cancelBulkEdit(db(), actor, bulkJobId) },
+  // Phase 15. Changes carry a stale version, or a bad name, so an allowed call changes nothing.
+  listVersions: { rule: browse, run: (actor) => releasesModule.listVersions(db(), actor, { projectKey }) },
+  getVersion: { rule: browse, run: (actor) => releasesModule.getVersion(db(), actor, { projectKey, versionId }) },
+  createVersion: {
+    rule: releaseManagers,
+    run: (actor) =>
+      releasesModule.createVersion(db(), actor, {
+        projectId,
+        details: { name: "Badname", description: "", startDate: null, releaseDate: null },
+      }),
+  },
+  updateVersion: {
+    rule: releaseManagers,
+    run: (actor) =>
+      releasesModule.updateVersion(db(), actor, {
+        versionId,
+        expectedVersion: -1,
+        details: { name: "X", description: "", startDate: null, releaseDate: null },
+      }),
+  },
+  changeVersionState: {
+    rule: releaseManagers,
+    run: (actor) => releasesModule.changeVersionState(db(), actor, { versionId, expectedVersion: -1, step: "archive" }),
+  },
+  deleteVersion: {
+    rule: releaseManagers,
+    run: (actor) => releasesModule.deleteVersion(db(), actor, { versionId, expectedVersion: -1 }),
+  },
+  releaseVersion: {
+    rule: releaseManagers,
+    run: (actor) =>
+      releaseVersionModule.releaseVersion(db(), actor, {
+        versionId,
+        expectedVersion: -1,
+        releaseDate: "2026-12-01",
+        moveTo: null,
+        requestKey: randomUUID(),
+      }),
+  },
+  listComponents: { rule: browse, run: (actor) => releasesModule.listComponents(db(), actor, { projectKey }) },
+  createComponent: {
+    rule: administer,
+    run: (actor) =>
+      releasesModule.createComponent(db(), actor, {
+        projectId,
+        details: { name: "Badname", description: "", defaultAssigneeUserId: null },
+      }),
+  },
+  updateComponent: {
+    rule: administer,
+    run: (actor) =>
+      releasesModule.updateComponent(db(), actor, {
+        componentId,
+        expectedVersion: -1,
+        details: { name: "X", description: "", defaultAssigneeUserId: null },
+      }),
+  },
+  deleteComponent: {
+    rule: administer,
+    run: (actor) => releasesModule.deleteComponent(db(), actor, { componentId, expectedVersion: -1 }),
+  },
 };
 
 /** The live stream (D17) is an operation too. */
@@ -1165,6 +1233,26 @@ beforeAll(async () => {
   // Phase 14: the setter's saved filters, one shared with the project as a quick filter, and a
   // finished bulk edit of theirs.
   sharedFilterId = await freshFilter([projectId], `project = ${projectKey}`);
+
+  // Phase 15: a version and a component on the open item and the restricted one, set by the
+  // setter, who is in the restriction.
+  versionName = `Matrix ${randomUUID().slice(0, 8)}`;
+  versionId = (
+    await releasesModule.createVersion(db(), owningAdmin.actor, {
+      projectId,
+      details: { name: versionName, description: "", startDate: null, releaseDate: null },
+    })
+  ).versionId;
+  componentId = (
+    await releasesModule.createComponent(db(), owningAdmin.actor, {
+      projectId,
+      details: { name: versionName, description: "", defaultAssigneeUserId: null },
+    })
+  ).componentId;
+  for (const id of [itemId, restrictedId]) {
+    await itemsModule.updateItemField(db(), owningMember.actor, { itemId: id, field: "fixVersions", shown: [], value: [versionId] });
+    await itemsModule.updateItemField(db(), owningMember.actor, { itemId: id, field: "components", shown: [], value: [componentId] });
+  }
   privateFilterId = await freshFilter([]);
   await db().insert(projectQuickFilters).values({ projectId, filterId: sharedFilterId, position: 0 });
   bulkJobId = (
@@ -1286,6 +1374,10 @@ const notProtected = [
   "filterProblem",
   "columnInfo",
   "matchingItemIds",
+  // Phase 15: a command's own lookups, which check access themselves or run after the check.
+  "ReleaseRefusedError",
+  "requireVersion",
+  "runningMove",
 ];
 
 it("covers every exported operation", () => {
@@ -1317,6 +1409,8 @@ it("covers every exported operation", () => {
     savedFiltersModule,
     itemSearchModule,
     bulkEditModule,
+    releasesModule,
+    releaseVersionModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1662,5 +1756,40 @@ describe("Phase 14 search reads", () => {
   it("gives someone outside the share the same answer for a hidden filter and a missing one", async () => {
     const outcomeOf = async (id: string) => outcome(() => savedFiltersModule.getSavedFilter(db(), actors.user, id));
     expect(await outcomeOf(privateFilterId)).toBe(await outcomeOf(randomUUID()));
+  });
+});
+
+/**
+ * Phase 15's read paths: a version's progress, items and notes, the version list, component counts
+ * and the release filters show each reader only the items they can view (D16, D18, D22).
+ */
+describe("Phase 15 release reads", () => {
+  it.each(BROWSERS)("show %s only items they can view", async (person) => {
+    const actor = actors[person];
+    const sees = IN_RESTRICTION.includes(person);
+    const expected = sees ? 2 : 1;
+
+    const version = await releasesModule.getVersion(db(), actor, { projectKey, versionId });
+    expect(version.progress.total).toBe(expected);
+    expect(version.items.some((item) => item.id === restrictedId)).toBe(sees);
+    const listed = (await releasesModule.listVersions(db(), actor, { projectKey })).versions.find((v) => v.id === versionId);
+    expect(listed?.progress.total).toBe(expected);
+    const part = (await releasesModule.listComponents(db(), actor, { projectKey })).components.find((c) => c.id === componentId);
+    expect(part?.items).toBe(expected);
+
+    for (const text of [`fix version = "${versionName}"`, `component = "${versionName}"`]) {
+      const result = await itemSearchModule.searchItems(db(), actor, { text, projectKey, columns: ["key"] });
+      if (result.outcome !== "ok") throw new Error(result.problem.message);
+      expect(result.total).toBe(expected);
+      expect(result.rows.some((row) => row.id === restrictedId)).toBe(sees);
+    }
+  });
+
+  it("gives a version from a hidden project the same answer as a missing one", async () => {
+    const hidden = await outcome(() => releasesModule.getVersion(db(), actors.user, { projectKey, versionId }));
+    expect(hidden).toBe("not_found");
+    expect(await outcome(() => releasesModule.getVersion(db(), actors["owning SBU member"], { projectKey, versionId: randomUUID() }))).toBe(
+      "not_found",
+    );
   });
 });

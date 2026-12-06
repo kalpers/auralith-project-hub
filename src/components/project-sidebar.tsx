@@ -1,11 +1,21 @@
 "use client";
 
-import { CalendarRange, Columns3, GitBranch, LayoutDashboard, ListOrdered, ListTodo, Settings } from "lucide-react";
+import {
+  Blocks,
+  CalendarRange,
+  Columns3,
+  GitBranch,
+  LayoutDashboard,
+  ListOrdered,
+  ListTodo,
+  Package,
+  Settings,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-/** A project's screens, with the current one marked (Phase 4 to Phase 9). */
+/** A project's screens, with the current one marked (Phase 4 to Phase 9, Phase 15 D18). */
 export function ProjectSidebar({
   projectKey,
   header,
@@ -62,6 +72,18 @@ export function ProjectSidebar({
       label: "Items",
       Icon: ListTodo,
       current: pathname.startsWith(`${base}/items`) || pathname.startsWith(`/items/${projectKey}-`),
+    },
+    {
+      href: `${base}/releases`,
+      label: "Releases",
+      Icon: Package,
+      current: pathname.startsWith(`${base}/releases`),
+    },
+    {
+      href: `${base}/components`,
+      label: "Components",
+      Icon: Blocks,
+      current: pathname.startsWith(`${base}/components`),
     },
     {
       href: `${base}/workflow`,

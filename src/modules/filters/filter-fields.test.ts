@@ -106,3 +106,23 @@ describe("fields and values (Phase 14 D2 to D4)", () => {
     expect(parseColumns(many)).toHaveLength(MAX_COLUMNS);
   });
 });
+
+describe("components and versions (Phase 15 D22)", () => {
+  it("checks version states and names, and component names", () => {
+    const [released, named, component] = checkedConditions(
+      check('fix version = released and affects version = "2.0" and component = Web').where,
+    );
+    expect(released.values[0]).toMatchObject({ kind: "version-state", value: "released" });
+    expect(named.values[0]).toMatchObject({ kind: "name", text: "2.0" });
+    expect(component.values[0]).toMatchObject({ kind: "name", text: "Web" });
+    expect(check("fix version is empty and component is not empty").where).toBeTruthy();
+  });
+
+  it("shows them as columns but doesn't sort by them", () => {
+    for (const field of ["component", "fix version", "affects version"] as const) {
+      expect(STANDARD_FIELDS).toContain(field);
+      expect(FIELD_DEFINITIONS[field]).toMatchObject({ sortable: false, column: true });
+    }
+    expect(problem("project = WEB order by fix version")).toMatch(/sort/i);
+  });
+});

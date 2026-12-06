@@ -531,6 +531,106 @@ export function LabelsField({
   );
 }
 
+type ReleaseChoice = { id: string; name: string; state?: string };
+
+/** How a version reads beside its name: released or archived (Phase 15 D12). */
+function versionNote(state: string | undefined): string {
+  return state === "archived" ? " (archived)" : state === "released" ? " (released)" : "";
+}
+
+/**
+ * Components, fix versions or affects versions (Phase 15 D4, D10 to D13, D19), chosen with check
+ * boxes. Archived versions already on the item stay until unticked, but aren't offered. A subtask
+ * shows its parent's versions, read only (D11).
+ */
+export function ReleaseListField({
+  itemId,
+  field,
+  label,
+  value,
+  choices,
+  mayEdit,
+  inherited = false,
+}: {
+  itemId: string;
+  field: "components" | "fixVersions" | "affectsVersions";
+  label: string;
+  value: ReleaseChoice[];
+  choices: ReleaseChoice[];
+  mayEdit: boolean;
+  inherited?: boolean;
+}) {
+  const ids = value.map((entry) => entry.id).sort();
+  const { save, message, setMessage, pending } = useFieldSave(itemId, field);
+  const { baseline, setBaseline, editing, changedElsewhere } = useEditing(field, ids);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const offered = [...choices, ...value.filter((entry) => !choices.some((choice) => choice.id === entry.id))];
+
+  const submit = async () => {
+    const result = await save(baseline, [...chosen].sort(), true);
+    if (result.saved) setBaseline(null);
+    else if (result.current !== undefined) setBaseline(result.current as string[]);
+  };
+
+  return (
+    <Detail label={label}>
+      {editing ? (
+        <>
+          <fieldset>
+            <legend className="sr-only">{label}</legend>
+            {offered.length === 0 && (
+              <p className="pt-1.5 text-muted">
+                {field === "components" ? "This project has no components yet." : "This project has no versions to choose."}
+              </p>
+            )}
+            <div className="max-h-56 overflow-y-auto">
+              {offered.map((choice) => (
+                <label key={choice.id} className="flex min-h-8 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(choice.id)}
+                    onChange={(event) =>
+                      setChosen((list) =>
+                        event.target.checked ? [...list, choice.id] : list.filter((id) => id !== choice.id),
+                      )
+                    }
+                  />
+                  {choice.name}
+                  {versionNote(choice.state)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <ChangedElsewhere show={changedElsewhere} />
+          <SaveCancel pending={pending} onSave={() => void submit()} onCancel={() => setBaseline(null)} />
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1 pt-1">
+          {value.length === 0 && <span className="text-muted">None</span>}
+          {value.map((entry) => (
+            <Badge key={entry.id}>
+              {entry.name}
+              {versionNote(entry.state)}
+            </Badge>
+          ))}
+          {inherited && value.length > 0 && <span className="text-xs text-muted">From its parent</span>}
+          {mayEdit && !inherited && (
+            <EditButton
+              label={`Edit ${label.toLowerCase()}`}
+              onClick={() => {
+                setChosen(ids);
+                setMessage(null);
+                setBaseline(ids);
+              }}
+            />
+          )}
+        </div>
+      )}
+      <FieldMessage message={message} />
+    </Detail>
+  );
+}
+
 /** A calendar day, without time (D6): the due date, or the start date (Phase 9 C1). */
 export function DueDateField({
   itemId,

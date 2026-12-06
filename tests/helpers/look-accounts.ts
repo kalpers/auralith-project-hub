@@ -10,17 +10,21 @@ import {
   organizationRoleAssignments,
   organizations,
   priorities,
+  projectComponents,
   projectRoleGrants,
   projectRolePermissions,
   projects,
+  projectVersions,
   savedFilterShares,
   savedFilters,
   sbuMemberships,
   sbus,
   users,
   workItemRestrictionMembers,
+  workItemComponents,
   workItemRestrictions,
   workItems,
+  workItemVersions,
 } from "../../src/db/schema";
 import { ROLE_DEFAULTS } from "../../src/modules/permissions/project-permissions";
 import { and, eq } from "drizzle-orm";
@@ -202,6 +206,17 @@ async function main() {
     requesterUserId: userId,
     note: "I write the survey reports.",
   });
+  // A version and a component on the first item (Phase 15).
+  const [version] = await database
+    .insert(projectVersions)
+    .values({ organizationId, projectId: project.id, name: "Survey 1.0", description: "The first survey season", releaseDate: "2027-02-01" })
+    .returning({ id: projectVersions.id });
+  const [component] = await database
+    .insert(projectComponents)
+    .values({ organizationId, projectId: project.id, name: "Field kit", description: "Forms and instruments", defaultAssigneeUserId: userId })
+    .returning({ id: projectComponents.id });
+  await database.insert(workItemVersions).values({ itemId: first.id, versionId: version.id, kind: "fix" });
+  await database.insert(workItemComponents).values({ itemId: first.id, componentId: component.id });
   console.log(
     JSON.stringify({
       adminId,
@@ -212,6 +227,7 @@ async function main() {
       filterId: filter.id,
       bulkJobId: job.id,
       itemId: first.id,
+      versionId: version.id,
     }),
   );
   await closeDatabase();

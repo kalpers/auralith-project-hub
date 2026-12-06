@@ -5,7 +5,9 @@ import {
   customFields,
   itemTypes,
   priorities,
+  projectComponents,
   projects,
+  projectVersions,
   resolutions,
   sprints,
   users,
@@ -69,6 +71,8 @@ const effectiveSprint = sql`coalesce(${workItems.sprintId}, (select p.sprint_id 
 /** A standard item's epic is its parent; a subtask's is its parent's (6.1, Phase 9 D1). */
 const epicOf = sql`(case ${level} when 'standard' then ${workItems.parentId} when 'subtask' then (select pp.parent_id from work_items pp where pp.id = ${workItems.parentId}) end)`;
 const restrictedItem = sql`(case ${level} when 'subtask' then ${workItems.parentId} else ${workItems.id} end)`;
+/** The item whose versions an item has: a subtask's parent (Phase 15 D11), otherwise itself. */
+const versionOwner = restrictedItem;
 
 const fail = (message: string, value: { start: number; end: number }): never => {
   throw new FilterError(message, value.start, Math.max(value.end, value.start + 1));
@@ -386,6 +390,64 @@ class Compiler {
             : undefined,
         ) ?? FALSE;
         return this.apply(operator, inSprint, sql`${effectiveSprint} is null`);
+      }
+      case "component": {
+        // Names among projects the reader can browse; a name used in several matches each (Phase 15 D21).
+        const ids = await this.byName(values, "component", async (lower) =>
+          (
+            await tx
+              .select({ id: projectComponents.id })
+              .from(projectComponents)
+              .innerJoin(projects, eq(projects.id, projectComponents.projectId))
+              .where(
+                and(
+                  eq(projectComponents.organizationId, organizationId),
+                  isNull(projectComponents.deletedAt),
+                  sql`lower(${projectComponents.name}) = ${lower}`,
+                  projectFilter(this.ctx.userId, "project.browse"),
+                ),
+              )
+          ).map((row) => row.id),
+        );
+        const has = (test: SQL) => sql`exists (select 1 from work_item_components c where c.item_id = ${id} and ${test})`;
+        return this.apply(operator, ids.length === 0 ? FALSE : has(inArray(sql`c.component_id`, ids)), sql`not ${has(TRUE)}`);
+      }
+      case "fix version":
+      case "affects version": {
+        const kind = field.id === "fix version" ? "fix" : "affects";
+        const states = unique(values.flatMap((value) => (value.kind === "version-state" ? [value.value] : [])));
+        const ids = await this.byName(values, "version", async (lower) =>
+          (
+            await tx
+              .select({ id: projectVersions.id })
+              .from(projectVersions)
+              .innerJoin(projects, eq(projects.id, projectVersions.projectId))
+              .where(
+                and(
+                  eq(projectVersions.organizationId, organizationId),
+                  isNull(projectVersions.deletedAt),
+                  sql`lower(${projectVersions.name}) = ${lower}`,
+                  projectFilter(this.ctx.userId, "project.browse"),
+                ),
+              )
+          ).map((row) => row.id),
+        );
+        // A subtask's versions are its parent's (Phase 15 D11). The owner is worked out per row, so
+        // the version's items are gathered once and looked up, not searched for each row.
+        const has = (test: SQL) =>
+          sql`${versionOwner} in (select v.item_id from work_item_versions v where v.kind = ${kind} and ${test})`;
+        // Released includes archived (D21).
+        const stateTest = states.flatMap((state) =>
+          state === "released" ? [sql`'released'`, sql`'archived'`] : [sql`'unreleased'`],
+        );
+        const inVersion =
+          or(
+            ids.length > 0 ? has(inArray(sql`v.version_id`, ids)) : undefined,
+            stateTest.length > 0
+              ? has(sql`exists (select 1 from project_versions pv where pv.id = v.version_id and pv.state in (${sql.join(stateTest, sql`, `)}))`)
+              : undefined,
+          ) ?? FALSE;
+        return this.apply(operator, inVersion, sql`not ${has(TRUE)}`);
       }
       case "parent": {
         const ids = operator.includes("empty") ? [] : await this.itemIds(values);

@@ -65,3 +65,32 @@ describe("bulk edit changes (D26)", () => {
     ).toEqual(["labels", "custom"]);
   });
 });
+
+describe("bulk changes to components and versions (Phase 15 D26)", () => {
+  it("accepts adding and removing each, and names them by field", () => {
+    const changes = orderBulkChanges([
+      { field: "components-add", value: [id(1)] },
+      { field: "fixVersions-remove", value: [id(2)] },
+      { field: "affectsVersions-add", value: [id(3)] },
+    ]);
+    expect(changes).toHaveLength(3);
+    expect(bulkFieldNames(changes!)).toEqual(["components", "fixVersions", "affectsVersions"]);
+  });
+
+  it("refuses the same ID both added and removed, an empty list and bad IDs", () => {
+    expect(
+      orderBulkChanges([
+        { field: "fixVersions-add", value: [id(1)] },
+        { field: "fixVersions-remove", value: [id(1)] },
+      ]),
+    ).toBeNull();
+    expect(orderBulkChanges([{ field: "components-add", value: [] }])).toBeNull();
+    expect(orderBulkChanges([{ field: "components-add", value: ["nope"] }])).toBeNull();
+    expect(
+      orderBulkChanges([
+        { field: "fixVersions-add", value: [id(1)] },
+        { field: "affectsVersions-remove", value: [id(1)] },
+      ]),
+    ).toHaveLength(2);
+  });
+});

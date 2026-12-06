@@ -37,6 +37,8 @@ export const BULK_SKIP_REASONS = [
   "required-fields",
   "invalid-value",
   "sprint-full",
+  // Subtasks follow their parent's versions (Phase 15 D11, D24).
+  "subtask-versions",
 ] as const;
 export type BulkSkipReason = (typeof BULK_SKIP_REASONS)[number];
 
@@ -47,11 +49,14 @@ export const BULK_SKIP_LABELS: Record<BulkSkipReason, string> = {
   "required-fields": "The transition needs fields it doesn't have",
   "invalid-value": "The value doesn't apply to it",
   "sprint-full": "The sprint is full",
+  "subtask-versions": "Subtasks follow their parent's versions",
 };
 
 const id = z.uuid();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const labels = z.array(z.string().min(1).max(50)).min(1).max(20);
+/** Components or versions to add or remove, all of one project (Phase 15 D24). */
+const idList = z.array(id).min(1).max(20);
 
 /** One change in a bulk edit (D26). Values are checked against each item when it is changed. */
 export const bulkChangeSchema = z.discriminatedUnion("field", [
@@ -62,6 +67,12 @@ export const bulkChangeSchema = z.discriminatedUnion("field", [
   z.strictObject({ field: z.literal("dueDate"), value: day.nullable() }),
   z.strictObject({ field: z.literal("startDate"), value: day.nullable() }),
   z.strictObject({ field: z.literal("sprint"), value: id.nullable() }),
+  z.strictObject({ field: z.literal("components-add"), value: idList }),
+  z.strictObject({ field: z.literal("components-remove"), value: idList }),
+  z.strictObject({ field: z.literal("fixVersions-add"), value: idList }),
+  z.strictObject({ field: z.literal("fixVersions-remove"), value: idList }),
+  z.strictObject({ field: z.literal("affectsVersions-add"), value: idList }),
+  z.strictObject({ field: z.literal("affectsVersions-remove"), value: idList }),
   z.strictObject({
     field: z.literal("custom"),
     fieldId: id,
@@ -84,12 +95,14 @@ export function orderBulkChanges(input: unknown): BulkChange[] | null {
   if (!parsed.success) return null;
   const keys = parsed.data.map(changeKey);
   if (new Set(keys).size !== keys.length) return null;
-  if (keys.includes("labels-add") && keys.includes("labels-remove")) {
-    const added = new Set(
-      (parsed.data.find((c) => c.field === "labels-add")!.value as string[]).map((l) => l.toLowerCase()),
-    );
-    const removed = parsed.data.find((c) => c.field === "labels-remove")!.value as string[];
-    if (removed.some((label) => added.has(label.toLowerCase()))) return null;
+  // Nothing is added and removed by the same edit.
+  for (const list of LIST_FIELDS) {
+    const add = parsed.data.find((c) => c.field === `${list}-add`);
+    const remove = parsed.data.find((c) => c.field === `${list}-remove`);
+    if (!add || !remove) continue;
+    const values = (change: BulkChange) => (change as { value: string[] }).value;
+    const added = new Set(values(add).map((value) => value.toLowerCase()));
+    if (values(remove).some((value) => added.has(value.toLowerCase()))) return null;
   }
   return [...parsed.data.filter((c) => c.field !== "transition"), ...parsed.data.filter((c) => c.field === "transition")];
 }
@@ -104,15 +117,27 @@ export function changedLabels(current: readonly string[], add: readonly string[]
   return result;
 }
 
+/** Lists a bulk edit adds to and removes from (D26; components and versions, Phase 15 D24). */
+export const LIST_FIELDS = ["labels", "components", "fixVersions", "affectsVersions"] as const;
+export type ListField = (typeof LIST_FIELDS)[number];
+
 /** The field names a bulk edit changes, for its notice and audit (C5). */
-export type BulkFieldName = Exclude<BulkChange["field"], "labels-add" | "labels-remove"> | "labels";
+export type BulkFieldName = Exclude<BulkChange["field"], `${ListField}-add` | `${ListField}-remove`> | ListField;
+
+export const BULK_FIELD_NAMES = [
+  "assignee",
+  "priority",
+  "labels",
+  "dueDate",
+  "startDate",
+  "sprint",
+  "components",
+  "fixVersions",
+  "affectsVersions",
+  "custom",
+  "transition",
+] as const satisfies readonly BulkFieldName[];
 
 export function bulkFieldNames(changes: readonly BulkChange[]): BulkFieldName[] {
-  return [
-    ...new Set(
-      changes.map((change): BulkFieldName =>
-        change.field === "labels-add" || change.field === "labels-remove" ? "labels" : change.field,
-      ),
-    ),
-  ];
+  return [...new Set(changes.map((change) => change.field.replace(/-(add|remove)$/, "") as BulkFieldName))];
 }

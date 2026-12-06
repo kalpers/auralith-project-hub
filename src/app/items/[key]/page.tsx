@@ -22,6 +22,7 @@ import {
   EpicField,
   EstimateField,
   LabelsField,
+  ReleaseListField,
   PriorityShown,
   SprintField,
   SummaryField,
@@ -356,6 +357,32 @@ export default async function ItemPage({
               projectId={item.project.id}
               value={item.labels}
               mayEdit={mayEdit}
+            />
+            <ReleaseListField
+              itemId={item.id}
+              field="components"
+              label="Components"
+              value={item.releases.components}
+              choices={item.releaseChoices.components}
+              mayEdit={mayEdit}
+            />
+            <ReleaseListField
+              itemId={item.id}
+              field="fixVersions"
+              label="Fix versions"
+              value={item.releases.fixVersions}
+              choices={item.releaseChoices.versions}
+              mayEdit={mayEdit}
+              inherited={item.level === "subtask"}
+            />
+            <ReleaseListField
+              itemId={item.id}
+              field="affectsVersions"
+              label="Affects versions"
+              value={item.releases.affectsVersions}
+              choices={item.releaseChoices.versions}
+              mayEdit={mayEdit}
+              inherited={item.level === "subtask"}
             />
             {item.level !== "epic" && (
               <EpicField

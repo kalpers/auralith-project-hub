@@ -34,6 +34,9 @@ export const STANDARD_FIELDS = [
   "watcher",
   "label",
   "sprint",
+  "component",
+  "fix version",
+  "affects version",
   "parent",
   "epic",
   "linked",
@@ -62,6 +65,8 @@ export type ValueKind =
   | "person"
   | "label"
   | "sprint"
+  | "component"
+  | "version"
   | "item"
   | "boolean"
   | "number"
@@ -99,6 +104,10 @@ export const FIELD_DEFINITIONS: Record<StandardField, FieldDefinition> = {
   watcher: { label: "Watcher", kind: "person", operators: EQUALS, sortable: false, column: false },
   label: { label: "Labels", kind: "label", operators: [...EQUALS, ...EMPTY], sortable: false, column: true },
   sprint: { label: "Sprint", kind: "sprint", operators: [...EQUALS, ...EMPTY], sortable: true, column: true },
+  // Phase 15 D21, D22: lists on each item, so not sortable.
+  component: { label: "Components", kind: "component", operators: [...EQUALS, ...EMPTY], sortable: false, column: true },
+  "fix version": { label: "Fix versions", kind: "version", operators: [...EQUALS, ...EMPTY], sortable: false, column: true },
+  "affects version": { label: "Affects versions", kind: "version", operators: [...EQUALS, ...EMPTY], sortable: false, column: true },
   parent: { label: "Parent", kind: "item", operators: [...EQUALS, ...EMPTY], sortable: false, column: true },
   epic: { label: "Epic", kind: "item", operators: [...EQUALS, ...EMPTY], sortable: false, column: true },
   linked: { label: "Linked item", kind: "item", operators: [...EQUALS, ...EMPTY], sortable: false, column: false },
@@ -152,6 +161,10 @@ export type ResolvedField =
 export const SPRINT_STATES = ["active", "planned", "completed"] as const;
 export type SprintStateValue = (typeof SPRINT_STATES)[number];
 
+/** Versions by state (Phase 15 D21): released includes archived ones, which were released. */
+export const VERSION_STATE_VALUES = ["released", "unreleased"] as const;
+export type VersionStateValue = (typeof VERSION_STATE_VALUES)[number];
+
 export type CheckedValue = Span &
   (
     | { kind: "day"; day: string }
@@ -161,6 +174,7 @@ export type CheckedValue = Span &
     | { kind: "key"; key: ItemKey; text: string }
     | { kind: "me" }
     | { kind: "sprint-state"; value: SprintStateValue }
+    | { kind: "version-state"; value: VersionStateValue }
     /** A name to look up: a project, type, status, person, option and so on. */
     | { kind: "name"; text: string }
     /** Words for full-text search, or text for a short text field. */
@@ -283,6 +297,12 @@ function checkValue(field: ResolvedField, value: FilterValue, today: string): Ch
         return { ...span, kind: "sprint-state", value: word as SprintStateValue };
       }
       if (text.trim() === "") fail("Sprint needs a name, active, planned or completed.", value);
+      return { ...span, kind: "name", text: text.trim() };
+    case "version":
+      if (word && (VERSION_STATE_VALUES as readonly string[]).includes(word)) {
+        return { ...span, kind: "version-state", value: word as VersionStateValue };
+      }
+      if (text.trim() === "") fail(`${label} needs a version name, released or unreleased.`, value);
       return { ...span, kind: "name", text: text.trim() };
     case "words":
     case "text": {

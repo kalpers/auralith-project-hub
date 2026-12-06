@@ -265,10 +265,10 @@ function sortKeys(value: unknown): unknown {
 
 /**
  * Whether the value a browser last showed is still the current one (2.9, D15). Labels compare as
- * sets, without regard to case or order.
+ * sets, without regard to case or order; so do components and versions (Phase 15 D13).
  */
 export function sameFieldValue(field: EditableField, shown: unknown, current: unknown): boolean {
-  if (field === "labels") {
+  if (field === "labels" || isIdListField(field)) {
     const fold = (list: unknown) =>
       Array.isArray(list)
         ? [...new Set(list.map((label) => String(label).toLowerCase()))].sort()
@@ -289,8 +289,20 @@ export const EDITABLE_FIELDS = [
   "startDate",
   "dueDate",
   "estimate",
+  // Phase 15 D4, D10, D13: lists of IDs.
+  "components",
+  "fixVersions",
+  "affectsVersions",
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
+
+/** Fields whose value is a list of IDs: an item's components and versions (Phase 15 D13). */
+export const ID_LIST_FIELDS = ["components", "fixVersions", "affectsVersions"] as const;
+export type IdListField = (typeof ID_LIST_FIELDS)[number];
+
+export function isIdListField(field: string): field is IdListField {
+  return (ID_LIST_FIELDS as readonly string[]).includes(field);
+}
 
 /**
  * What history records, besides the editable fields (D20). Phase 6 adds status and resolution;
@@ -299,6 +311,7 @@ export type EditableField = (typeof EDITABLE_FIELDS)[number];
  * Phase 9 adds the start date (editable), the epic as `parent` and links, both by item ID (D12).
  * Phase 10 adds custom field values, with the field's ID (D10). Phase 11 adds attachments by ID.
  * Phase 12 adds the remaining time and a points project's original estimate, in minutes (D11).
+ * Phase 15 adds components, fix versions and affects versions (editable), as sorted ID lists.
  */
 export const HISTORY_FIELDS = [
   ...EDITABLE_FIELDS,

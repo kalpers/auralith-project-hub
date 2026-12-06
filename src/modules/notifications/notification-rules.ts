@@ -171,6 +171,9 @@ const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "status-moved" | "cu
   attachment: "Attachments",
   "time-remaining": "Remaining time",
   "original-estimate": "Original estimate",
+  components: "Components",
+  fixVersions: "Fix versions",
+  affectsVersions: "Affects versions",
 };
 
 /** A changed field's name, a custom field's by its current name. Unknown ones read "A field". */

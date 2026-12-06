@@ -54,6 +54,12 @@ function Cell({ column, row, openHref }: { column: string; row: ListRow; openHre
       return <>{row.labels.join(", ")}</>;
     case "sprint":
       return <>{row.sprintName ?? ""}</>;
+    case "component":
+      return <>{row.components.join(", ")}</>;
+    case "fix version":
+      return <>{row.fixVersions.join(", ")}</>;
+    case "affects version":
+      return <>{row.affectsVersions.join(", ")}</>;
     case "parent":
       return row.parentKey ? <Link href={`/items/${row.parentKey}`} className="text-link">{row.parentKey}</Link> : null;
     case "epic":

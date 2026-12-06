@@ -81,6 +81,8 @@ export default async function CreateItemPage({
           estimateUnit={options.project.estimateUnit}
           mayAttach={options.mayAttach}
           maxUploadMegabytes={options.maxUploadMegabytes}
+          components={options.releases.components}
+          versions={options.choosesVersions ? options.releases.versions : []}
         />
       )}
       {subtask && (

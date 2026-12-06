@@ -18,8 +18,21 @@ export type BulkOptions = {
   statuses: (Named & { category: "todo" | "in_progress" | "done" | string })[];
   resolutions: Named[];
   sprints: (Named & { state: string })[];
+  /** Of the one project the items are in (Phase 15 D24). */
+  components: Named[];
+  versions: (Named & { state: string })[];
   fields: (Named & { type: FieldType; options: Named[] })[];
 };
+
+/** Components and versions, added or removed (Phase 15 D24). */
+const LIST_CHANGES = [
+  { key: "componentsAdd", field: "components-add", label: "components: add", of: "components" },
+  { key: "componentsRemove", field: "components-remove", label: "components: remove", of: "components" },
+  { key: "fixVersionsAdd", field: "fixVersions-add", label: "fix versions: add", of: "versions" },
+  { key: "fixVersionsRemove", field: "fixVersions-remove", label: "fix versions: remove", of: "versions" },
+  { key: "affectsVersionsAdd", field: "affectsVersions-add", label: "affects versions: add", of: "versions" },
+  { key: "affectsVersionsRemove", field: "affectsVersions-remove", label: "affects versions: remove", of: "versions" },
+] as const;
 
 const splitLabels = (value: string) =>
   [...new Set(value.split(",").map((label) => label.trim()).filter(Boolean))].slice(0, 20);
@@ -59,6 +72,10 @@ export function BulkEditForm({
     if (on.dueDate) list.push({ field: "dueDate", value: (value("dueDate") as string) || null });
     if (on.startDate) list.push({ field: "startDate", value: (value("startDate") as string) || null });
     if (on.sprint) list.push({ field: "sprint", value: (value("sprint") as string) || null });
+    for (const change of LIST_CHANGES) {
+      const chosen = (values[change.key] as string[] | undefined) ?? [];
+      if (on[change.key] && chosen.length > 0) list.push({ field: change.field, value: chosen });
+    }
     for (const field of options.fields) {
       const key = `field:${field.id}`;
       if (!on[key]) continue;
@@ -134,6 +151,32 @@ export function BulkEditForm({
         {row("startDate", "start date", <input type="date" aria-label="Start date, empty to clear" value={value("startDate") as string} onChange={(event) => set("startDate", event.target.value)} className={inputClass} />)}
         {options.sprints.length > 0 &&
           row("sprint", "sprint", select("sprint", "Sprint", options.sprints.map((s) => ({ id: s.id, name: `${s.name} (${s.state})` })), "No sprint (backlog)"))}
+        {LIST_CHANGES.map((change) => {
+          const choices: Named[] =
+            change.of === "components"
+              ? options.components
+              : options.versions.map((v) => ({ id: v.id, name: v.state === "released" ? `${v.name} (released)` : v.name }));
+          if (choices.length === 0) return null;
+          const chosen = (values[change.key] as string[] | undefined) ?? [];
+          return row(
+            change.key,
+            change.label,
+            <fieldset aria-label={`${change.label[0].toUpperCase()}${change.label.slice(1)}`} className="grid gap-1 sm:grid-cols-2">
+              {choices.map((choice) => (
+                <label key={choice.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(choice.id)}
+                    onChange={() =>
+                      set(change.key, chosen.includes(choice.id) ? chosen.filter((id) => id !== choice.id) : [...chosen, choice.id])
+                    }
+                  />
+                  {choice.name}
+                </label>
+              ))}
+            </fieldset>,
+          );
+        })}
         {options.fields.map((field) => {
           const key = `field:${field.id}`;
           let control: ReactNode;
@@ -198,7 +241,8 @@ export function BulkEditForm({
       </fieldset>
       {options.projects.length > 1 && (
         <p className="mt-3 text-sm text-muted">
-          The items are in {options.projects.length} projects, so status and sprint can&apos;t be changed together.
+          The items are in {options.projects.length} projects, so status, sprint, components and versions can&apos;t be
+          changed together.
         </p>
       )}
       <p className="mt-4 text-sm">
