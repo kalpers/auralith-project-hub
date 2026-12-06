@@ -48,6 +48,9 @@ import {
   settleItemImages,
 } from "@/modules/files/attachments";
 import { createFormFields, historyNames, itemFieldsView, writeNewItemFields } from "@/modules/fields/field-values";
+import { commentImageBodies } from "@/modules/comments/comments";
+import { itemTime } from "@/modules/time-tracking/work-logs";
+import { formatDuration, parseDuration } from "@/modules/time-tracking/time-rules";
 import type { FieldValue } from "@/modules/fields/field-rules";
 import {
   missingFields,
@@ -278,6 +281,8 @@ export type CreateItemInput = {
   restriction: RestrictionMembers | null;
   /** In the project's unit (Phase 8 D14). */
   estimate?: number | string | null;
+  /** A points project's original estimate, typed as a duration such as `2h 30m` (Phase 12 C2, D18). */
+  originalEstimate?: string | null;
   /** Custom field values by field ID (Phase 10 D14, D17). Left out, none; required ones must be given. */
   fields?: Record<string, unknown>;
   /** A planned or active sprint to start in, from the backlog (Phase 8 D13). Needs "edit items". */
@@ -375,17 +380,25 @@ export async function createItem(
         const startDate = startInput === null ? null : normalizeDueDate(startInput);
         const description = parseDescription(input.description);
         const estimate = normalizeEstimate(input.estimate ?? null);
+        const originalInput = input.originalEstimate ?? null;
+        const originalEstimateMinutes =
+          originalInput === null || typeof originalInput !== "string" ? null : parseDuration(originalInput);
         if (
           !summary ||
           !labels ||
           (input.dueDate !== null && !dueDate) ||
           (startInput !== null && !startDate) ||
           !datesInOrder(startDate, dueDate) ||
-          estimate === undefined
+          estimate === undefined ||
+          (originalInput !== null && originalEstimateMinutes === null)
         ) {
           throw new AppError("validation_failed");
         }
         const { project } = authorized!;
+        // An hours project's original estimate is its estimate (C2).
+        if (originalEstimateMinutes !== null && project.estimateUnit !== "points") {
+          throw new AppError("validation_failed");
+        }
         // The sprint before the project row, in the order completing a sprint takes them (D6).
         if (sprintId) {
           if (project.template !== "scrum") throw new AppError("validation_failed");
@@ -436,6 +449,7 @@ export async function createItem(
           startDate,
           dueDate,
           estimate,
+          originalEstimateMinutes,
           sprintId,
           // New items start in the workflow's initial status (Phase 6 D5).
           statusId: await initialStatusId(tx, project.id),
@@ -485,6 +499,9 @@ export async function createItem(
           ...(input.restriction ? [{ field: "restriction" as const, from: false, to: true }] : []),
           ...(sprintId ? [{ field: "sprint" as const, from: null, to: sprintId }] : []),
           ...(estimate !== null ? [{ field: "estimate" as const, from: null, to: estimate }] : []),
+          ...(originalEstimateMinutes !== null
+            ? [{ field: "original-estimate" as const, from: null, to: originalEstimateMinutes }]
+            : []),
           // An epic from the start, so its history says when the item joined (Phase 9 D12).
           ...(parent && type.level === "standard"
             ? [{ field: "parent" as const, from: null, to: parent.item.id }]
@@ -709,6 +726,10 @@ export async function getItem(
         mayRemove: mayRemoveAttachment(permissions, user.id, attachment.uploadedBy.id),
       })),
       maxUploadMegabytes: await maxUploadMegabytes(tx, item.organizationId),
+      /** Comments' text that shows images, so removing one warns first (Phase 12, Phase 11 D23). */
+      commentImages: await commentImageBodies(tx, item.id),
+      /** Original estimate, time spent and remaining (9.5, Phase 12 D19). */
+      time: await itemTime(tx, item, project.estimateUnit, permissions),
     };
   });
 }
@@ -957,6 +978,8 @@ export async function listItemHistory(database: Database, actor: Actor | null, i
       }
       if (field === "sprint") return sprintNames[value as string] ?? "";
       if (field === "estimate") return String(value);
+      // Minutes, as people read them (Phase 12 D11).
+      if (field === "time-remaining" || field === "original-estimate") return formatDuration(value as number);
       if (field === "status" || field === "status-moved") return statusNames[value as string] ?? "";
       if (field === "resolution") return resolutionNames[value as string] ?? "";
       if (field === "assignee") return people[value as string] ?? "";

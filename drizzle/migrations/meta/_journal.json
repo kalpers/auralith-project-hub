@@ -134,6 +134,20 @@
       "when": 1796355553190,
       "tag": "0018_files_and_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796509491502,
+      "tag": "0019_comments_activity_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796509497912,
+      "tag": "0020_work_logs_append_only",
+      "breakpoints": true
     }
   ]
 }

@@ -107,6 +107,7 @@ export async function createItemAction(_previous: ActionState, form: FormData) {
       startDate: text(form, "startDate") || null,
       dueDate: text(form, "dueDate") || null,
       estimate: text(form, "estimate") || null,
+      originalEstimate: text(form, "originalEstimate") || null,
       // A subtask's item, or the epic chosen for a new standard item (Phase 9 D6).
       parentId: optionalId(form, "parentId") ?? optionalId(form, "epicId"),
       // Custom fields as JSON by field ID; the server checks each against its type (Phase 10 D7).

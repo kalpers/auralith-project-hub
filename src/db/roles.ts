@@ -16,8 +16,13 @@ export function scramVerifier(password: string, salt = randomBytes(16)): string 
   return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
 }
 
-/** Tables the runtime role may read and add to, but never change or remove from (16.3, 9.3). */
-export const APPEND_ONLY_FOR_RUNTIME = ["audit_events", "work_item_history", "workflow_versions"] as const;
+/** Tables the runtime role may read and add to, but never change or remove from (16.3, 9.3, 9.5). */
+export const APPEND_ONLY_FOR_RUNTIME = [
+  "audit_events",
+  "work_item_history",
+  "workflow_versions",
+  "item_work_logs",
+] as const;
 
 export type RoleSummary = { runtimeRole: string; created: boolean };
 

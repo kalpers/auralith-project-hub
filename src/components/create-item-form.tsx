@@ -161,6 +161,17 @@ export function CreateItemForm({
         maxLength={7}
         required={false}
       />
+      {/* An hours project's estimate is its original estimate (Phase 12 C2, D18). */}
+      {estimateUnit === "points" && (
+        <Field
+          label="Original estimate (optional)"
+          name="originalEstimate"
+          maxLength={20}
+          autoComplete="off"
+          required={false}
+          hint="Time, like 2h, 45m or 1h 30m."
+        />
+      )}
       {mayRestrict && (
         <fieldset className="w-full rounded-md border border-line px-4 py-3">
           <legend className="px-1 text-sm font-semibold">Who can see it</legend>

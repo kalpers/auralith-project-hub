@@ -35,6 +35,7 @@ import {
   type ItemIcon,
   type ItemLevel,
 } from "../../modules/work-items/item-rules";
+import { MAX_MINUTES } from "../../modules/time-tracking/time-rules";
 import { groups } from "./groups";
 import { organizations } from "./organizations";
 import { projects } from "./projects";
@@ -156,6 +157,16 @@ export const workItems = pgTable(
     sprintId: uuid("sprint_id").references(() => sprints.id),
     /** In the project's unit, points or hours (5.5, Phase 8 D14). */
     estimate: numeric("estimate", { precision: 6, scale: 2, mode: "number" }),
+    /**
+     * Time remaining in minutes, set by people (9.5, Phase 12 D17). While empty it reads as the
+     * original estimate less the time spent.
+     */
+    remainingMinutes: integer("remaining_minutes"),
+    /**
+     * A points project's original estimate in minutes (Phase 12 C2). An hours project uses
+     * `estimate` instead; this one is kept but not shown there.
+     */
+    originalEstimateMinutes: integer("original_estimate_minutes"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -172,6 +183,11 @@ export const workItems = pgTable(
     check(
       "work_items_estimate_check",
       sql`${table.estimate} is null or ${table.estimate} between 0 and ${sql.raw(String(MAX_ESTIMATE))}`,
+    ),
+    check(
+      "work_items_time_check",
+      sql`(${table.remainingMinutes} is null or ${table.remainingMinutes} between 0 and ${sql.raw(String(MAX_MINUTES))})
+        and (${table.originalEstimateMinutes} is null or ${table.originalEstimateMinutes} between 0 and ${sql.raw(String(MAX_MINUTES))})`,
     ),
     check("work_items_number_check", sql`${table.number} > 0`),
     check(

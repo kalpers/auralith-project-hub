@@ -1,5 +1,6 @@
 import { Lock, Plus } from "lucide-react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -28,7 +29,7 @@ import {
 } from "@/components/item-fields";
 import { TypeIcon } from "@/components/item-icons";
 import { ProgressBar } from "@/components/epic-chip";
-import { ItemHistory } from "@/components/item-history";
+import { ItemActivity } from "@/components/item-activity";
 import { ItemLinks } from "@/components/item-links";
 import { ItemAttachments } from "@/components/files/item-attachments";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -37,8 +38,10 @@ import { RestrictionEditor } from "@/components/restriction-editor";
 import { Page } from "@/components/signed-in-page";
 import { StatusField } from "@/components/status-field";
 import { StatusLozenge } from "@/components/status-lozenge";
+import { TimeTracking } from "@/components/time-tracking";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadItemPage } from "@/http/page-data";
+import { ORDER_COOKIE, parseCommentOrder } from "@/modules/comments/comment-rules";
 import { imageIdsIn } from "@/modules/files/attachments";
 import type { RichText } from "@/modules/work-items/content";
 import { formatItemKey, parseItemKey } from "@/modules/work-items/item-rules";
@@ -55,7 +58,7 @@ export default async function ItemPage({
   searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ children?: string | string[] }>;
+  searchParams: Promise<{ children?: string | string[]; comments?: string | string[] }>;
 }) {
   const { actor, account } = await requirePageAccount();
   const raw = decodeURIComponent((await params).key);
@@ -63,9 +66,18 @@ export default async function ItemPage({
   if (!key) notFound();
   const canonical = formatItemKey(key.projectKey, key.number);
   if (raw !== canonical) redirect(`/items/${canonical}`);
-  const asked = (await searchParams).children;
-  const children = typeof asked === "string" && /^\d{1,4}$/.test(asked) ? Number(asked) : undefined;
-  const { item, links, history, restriction } = await loadItemPage(actor, key, { children });
+  const query = await searchParams;
+  const count = (value: string | string[] | undefined) =>
+    typeof value === "string" && /^\d{1,4}$/.test(value) ? Number(value) : undefined;
+  const children = count(query.children);
+  // Threads shown, and the order this browser chose (Phase 12 D8).
+  const commentCount = count(query.comments);
+  const order = parseCommentOrder((await cookies()).get(ORDER_COOKIE)?.value);
+  const { item, links, history, restriction, comments, workLogs } = await loadItemPage(actor, key, {
+    children,
+    comments: commentCount,
+    order,
+  });
   const may = new Set(item.permissions);
   const mayEdit = may.has("items.edit");
   // Images go in the text with "attach files" (Phase 11 D16).
@@ -79,7 +91,12 @@ export default async function ItemPage({
     item.customFields.fields.flatMap((field) =>
       field.type === "long-text" ? imageIdsIn(field.value as RichText | null) : [],
     ),
+    // Images in comments are the item's attachments too (Phase 12 D1, D5).
+    item.commentImages.flatMap((doc) => imageIdsIn(doc)),
   );
+  const moreComments = new URLSearchParams();
+  if (children) moreComments.set("children", String(children));
+  moreComments.set("comments", "COUNT");
 
   return (
     <Page
@@ -270,9 +287,15 @@ export default async function ItemPage({
 
           <ItemLinks itemId={item.id} links={links.links} types={links.types} mayEdit={links.mayEdit} />
 
-          <Section title="History">
-            <ItemHistory entries={history} />
-          </Section>
+          <ItemActivity
+            itemId={item.id}
+            projectId={item.project.id}
+            comments={comments}
+            history={history}
+            workLogs={workLogs}
+            uploads={uploads}
+            showMoreHref={`/items/${item.key}?${moreComments.toString()}`}
+          />
         </div>
 
         <aside aria-label="Details" className="min-w-0">
@@ -392,6 +415,8 @@ export default async function ItemPage({
               </span>
             </Detail>
           </dl>
+
+          <TimeTracking itemId={item.id} time={item.time} />
 
           {restriction && (
             <details className="mt-6 rounded-lg border border-line px-3 py-2" open={item.restricted}>

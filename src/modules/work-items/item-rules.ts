@@ -297,7 +297,8 @@ export type EditableField = (typeof EDITABLE_FIELDS)[number];
  * `status-moved` is a move made by a published workflow change rather than a transition (C1).
  * Phase 8 adds the estimate (an editable field) and the sprint (D2), so reports can be rebuilt (C4).
  * Phase 9 adds the start date (editable), the epic as `parent` and links, both by item ID (D12).
- * Phase 10 adds custom field values, with the field's ID (D10).
+ * Phase 10 adds custom field values, with the field's ID (D10). Phase 11 adds attachments by ID.
+ * Phase 12 adds the remaining time and a points project's original estimate, in minutes (D11).
  */
 export const HISTORY_FIELDS = [
   ...EDITABLE_FIELDS,
@@ -311,6 +312,8 @@ export const HISTORY_FIELDS = [
   "link",
   "custom-field",
   "attachment",
+  "time-remaining",
+  "original-estimate",
 ] as const;
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
 

@@ -4,9 +4,21 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getDatabase } from "@/db";
-import { itemAccessRequests, linkTypes, sbuMemberships, users, userSessions, workItemLinks } from "@/db/schema";
+import {
+  itemAccessRequests,
+  itemComments,
+  itemWorkLogs,
+  linkTypes,
+  projectRolePermissions,
+  sbuMemberships,
+  users,
+  userSessions,
+  workItemLinks,
+} from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
+import * as commentsModule from "@/modules/comments/comments";
+import * as workLogsModule from "@/modules/time-tracking/work-logs";
 import * as fieldValuesModule from "@/modules/fields/field-values";
 import * as fieldsModule from "@/modules/fields/fields";
 import * as attachmentsModule from "@/modules/files/attachments";
@@ -107,6 +119,9 @@ let restrictedChildId: string;
 let attachmentId: string;
 let restrictedAttachmentId: string;
 let pendingId: string;
+let commentId: string;
+let restrictedCommentId: string;
+let restrictedLogId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -162,6 +177,15 @@ const restricted: Rule = { allowed: IN_RESTRICTION, refusal: "not_found" };
 const attachmentRemovers: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"], refusal: "not_found", visible: BROWSERS };
 /** A pending upload is its uploader's alone (Phase 11 D18). */
 const uploaderOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found" };
+/**
+ * Phase 12: the matrix project's Viewer role is given "comment" (Phase 4 D18 allows it), so viewers
+ * comment and react but can't log work. The setter wrote the comments and logs.
+ */
+const commenters: Rule = browse;
+const authorOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found", visible: BROWSERS };
+const authorOrAdmin: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"], refusal: "not_found", visible: BROWSERS };
+/** On the restricted item: the grantee sees it but neither wrote it nor administers the project. */
+const restrictedAuthor: Rule = { allowed: ["owning SBU member"], refusal: "not_found", visible: IN_RESTRICTION };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
 
@@ -192,6 +216,56 @@ async function freshLink(fromId: string): Promise<string> {
     .returning({ id: workItemLinks.id });
   return link.id;
 }
+
+/** A fresh comment or work log by the setter, so an allowed delete or correction leaves the others alone. */
+async function freshComment(on: string): Promise<string> {
+  const [row] = await db()
+    .insert(itemComments)
+    .values({
+      organizationId,
+      projectId,
+      itemId: on,
+      authorUserId: setterId,
+      body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Fresh" }] }] },
+      bodySchema: 2,
+    })
+    .returning({ id: itemComments.id });
+  return row.id;
+}
+async function freshLog(on: string): Promise<string> {
+  const [row] = await db()
+    .insert(itemWorkLogs)
+    .values({
+      organizationId,
+      projectId,
+      itemId: on,
+      kind: "log",
+      userId: setterId,
+      createdByUserId: setterId,
+      workDate: "2026-12-01",
+      minutes: 30,
+    })
+    .returning({ id: itemWorkLogs.id });
+  return row.id;
+}
+/** Empty, so an allowed add is refused as invalid and adds nothing. */
+const emptyComment = (itemId: string) => (actor: Actor | null) =>
+  commentsModule.addComment(db(), actor, {
+    itemId,
+    replyToId: null,
+    body: { type: "doc", content: [] },
+    requestKey: randomUUID(),
+  });
+/** A day that isn't one, so an allowed log is refused as invalid and logs nothing. */
+const badLog = (itemId: string) => (actor: Actor | null) =>
+  workLogsModule.logWork(db(), actor, {
+    itemId,
+    workDate: "not a day",
+    minutes: 30,
+    note: "",
+    remaining: { kind: "leave" },
+    requestKey: randomUUID(),
+  });
 
 /** A fresh open request on the restricted item, from someone who can't see it. */
 async function openRequest(): Promise<string> {
@@ -563,6 +637,52 @@ const operations: Record<string, Operation> = {
   },
   downloadAttachment: { rule: browse, run: (actor) => headOf(attachmentId)(actor) },
   "downloadAttachment of a pending upload": { rule: uploaderOnly, run: (actor) => headOf(pendingId)(actor) },
+  // Phase 12: comments, reactions and time tracking.
+  listComments: { rule: browse, run: (actor) => commentsModule.listComments(db(), actor, { itemId }) },
+  addComment: { rule: commenters, run: (actor) => emptyComment(itemId)(actor) },
+  "addComment as a reply": {
+    rule: commenters,
+    run: (actor) =>
+      commentsModule.addComment(db(), actor, {
+        itemId,
+        replyToId: commentId,
+        body: { type: "doc", content: [] },
+        requestKey: randomUUID(),
+      }),
+  },
+  // Version 0 never matches, so an allowed call is a conflict and changes nothing.
+  editComment: {
+    rule: authorOnly,
+    run: (actor) => commentsModule.editComment(db(), actor, { commentId, version: 0, body: null }),
+  },
+  deleteComment: {
+    rule: authorOrAdmin,
+    run: async (actor) => commentsModule.deleteComment(db(), actor, { commentId: await freshComment(itemId) }),
+  },
+  // Removing a reaction nobody added changes nothing.
+  setReaction: {
+    rule: commenters,
+    run: (actor) => commentsModule.setReaction(db(), actor, { commentId, emoji: "👍", on: false }),
+  },
+  findCommentPeople: {
+    rule: commenters,
+    run: (actor) => commentsModule.findCommentPeople(db(), actor, { itemId, query: "te" }),
+  },
+  listWorkLogs: { rule: browse, run: (actor) => workLogsModule.listWorkLogs(db(), actor, itemId) },
+  logWork: { rule: members, run: (actor) => badLog(itemId)(actor) },
+  correctWorkLog: {
+    rule: authorOrAdmin,
+    run: async (actor) => workLogsModule.correctWorkLog(db(), actor, { logId: await freshLog(itemId), replacement: null }),
+  },
+  // A value nobody stored, so an allowed call is a conflict and changes nothing.
+  setRemainingTime: {
+    rule: members,
+    run: (actor) => workLogsModule.setRemainingTime(db(), actor, { itemId, shown: 999, minutes: 1 }),
+  },
+  setOriginalEstimate: {
+    rule: members,
+    run: (actor) => workLogsModule.setOriginalEstimate(db(), actor, { itemId, shown: 999, minutes: 1 }),
+  },
 };
 
 /** The live stream (D17) is an operation too. */
@@ -696,6 +816,39 @@ const restrictedOperations: Record<string, Operation> = {
         requestKey: randomUUID(),
       }),
   },
+  listComments: { rule: restricted, run: (actor) => commentsModule.listComments(db(), actor, { itemId: restrictedId }) },
+  addComment: { rule: restricted, run: (actor) => emptyComment(restrictedId)(actor) },
+  editComment: {
+    rule: restrictedAuthor,
+    run: (actor) => commentsModule.editComment(db(), actor, { commentId: restrictedCommentId, version: 0, body: null }),
+  },
+  deleteComment: {
+    rule: restrictedAuthor,
+    run: async (actor) => commentsModule.deleteComment(db(), actor, { commentId: await freshComment(restrictedId) }),
+  },
+  setReaction: {
+    rule: restricted,
+    run: (actor) => commentsModule.setReaction(db(), actor, { commentId: restrictedCommentId, emoji: "👍", on: false }),
+  },
+  findCommentPeople: {
+    rule: restricted,
+    run: (actor) => commentsModule.findCommentPeople(db(), actor, { itemId: restrictedId, query: "te" }),
+  },
+  listWorkLogs: { rule: restricted, run: (actor) => workLogsModule.listWorkLogs(db(), actor, restrictedId) },
+  logWork: { rule: restricted, run: (actor) => badLog(restrictedId)(actor) },
+  correctWorkLog: {
+    rule: restrictedAuthor,
+    run: async (actor) =>
+      workLogsModule.correctWorkLog(db(), actor, { logId: await freshLog(restrictedId), replacement: null }),
+  },
+  setRemainingTime: {
+    rule: restricted,
+    run: (actor) => workLogsModule.setRemainingTime(db(), actor, { itemId: restrictedId, shown: 999, minutes: 1 }),
+  },
+  setOriginalEstimate: {
+    rule: restricted,
+    run: (actor) => workLogsModule.setOriginalEstimate(db(), actor, { itemId: restrictedId, shown: 999, minutes: 1 }),
+  },
 };
 
 function expected(person: Who, rule: Rule): Result {
@@ -812,6 +965,15 @@ beforeAll(async () => {
   restrictedAttachmentId = await attachmentRow(owningMember.user, restrictedId);
   pendingId = await attachmentRow(owningMember.user, null);
 
+  // Viewers may comment here (Phase 12), and the setter's comments and logs on both items.
+  await db()
+    .insert(projectRolePermissions)
+    .values({ projectId, role: "viewer", permission: "items.comment" })
+    .onConflictDoNothing();
+  commentId = await freshComment(itemId);
+  restrictedCommentId = await freshComment(restrictedId);
+  restrictedLogId = await freshLog(restrictedId);
+
   // A planned sprint, and a running one holding the three items, so the Scrum board shows them
   // (Phase 8 D16). Items made later stay in the backlog.
   plannedSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
@@ -900,6 +1062,12 @@ const notProtected = [
   "imageIdsIn",
   "attachmentNames",
   "removeLeftoverUploads",
+  // Phase 12: called by item reads that have already checked access.
+  "readComments",
+  "commentImageBodies",
+  "timeSpent",
+  "itemTime",
+  "readWorkLogs",
 ];
 
 it("covers every exported operation", () => {
@@ -923,6 +1091,8 @@ it("covers every exported operation", () => {
     projectFieldsModule,
     attachmentsModule,
     downloadsModule,
+    commentsModule,
+    workLogsModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1114,6 +1284,38 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
       attachmentsModule.openAttachment(db(), actor, id === restrictedId ? pendingId : id),
     "discardPendingAttachment: someone's": (actor, id) =>
       attachmentsModule.discardPendingAttachment(db(), actor, { attachmentId: id === restrictedId ? pendingId : id }),
+    // Phase 12: the restricted item's comments and logs against ones that don't exist.
+    listComments: (actor, id) => commentsModule.listComments(db(), actor, { itemId: id }),
+    addComment: (actor, id) => emptyComment(id)(actor),
+    "addComment: a reply to a hidden comment": (actor, id) =>
+      commentsModule.addComment(db(), actor, {
+        itemId,
+        replyToId: id === restrictedId ? restrictedCommentId : id,
+        body: { type: "doc", content: [] },
+        requestKey: randomUUID(),
+      }),
+    editComment: (actor, id) =>
+      commentsModule.editComment(db(), actor, {
+        commentId: id === restrictedId ? restrictedCommentId : id,
+        version: 0,
+        body: null,
+      }),
+    deleteComment: (actor, id) =>
+      commentsModule.deleteComment(db(), actor, { commentId: id === restrictedId ? restrictedCommentId : id }),
+    setReaction: (actor, id) =>
+      commentsModule.setReaction(db(), actor, {
+        commentId: id === restrictedId ? restrictedCommentId : id,
+        emoji: "👍",
+        on: true,
+      }),
+    findCommentPeople: (actor, id) => commentsModule.findCommentPeople(db(), actor, { itemId: id, query: "te" }),
+    listWorkLogs: (actor, id) => workLogsModule.listWorkLogs(db(), actor, id),
+    logWork: (actor, id) => badLog(id)(actor),
+    correctWorkLog: (actor, id) =>
+      workLogsModule.correctWorkLog(db(), actor, { logId: id === restrictedId ? restrictedLogId : id, replacement: null }),
+    setRemainingTime: (actor, id) => workLogsModule.setRemainingTime(db(), actor, { itemId: id, shown: 999, minutes: 1 }),
+    setOriginalEstimate: (actor, id) =>
+      workLogsModule.setOriginalEstimate(db(), actor, { itemId: id, shown: 999, minutes: 1 }),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(

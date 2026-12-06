@@ -128,7 +128,8 @@ test("a member links one story as blocking the other, and a second browser sees 
   await first.getByLabel("Link type").selectOption({ label: "blocks" });
   await first.getByLabel("Item", { exact: true }).fill(key(3));
   await first.getByRole("list", { name: "Items found" }).getByRole("button", { name: new RegExp(key(3)) }).click();
-  await first.getByRole("button", { name: "Link", exact: true }).click();
+  // The comment editor's toolbar has a Link button too (Phase 12).
+  await first.getByRole("region", { name: /^Links/ }).getByRole("button", { name: "Link", exact: true }).click();
   await expect(first.getByRole("list", { name: "blocks" }).getByRole("link", { name: key(3) })).toBeVisible();
   await expect(second.getByRole("list", { name: "is blocked by" }).getByRole("link", { name: key(2) })).toBeVisible(
     LIVE,

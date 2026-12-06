@@ -39,16 +39,22 @@ const FIELD_NAMES: Record<
   estimate: "estimate",
   sprint: "sprint",
   parent: "epic",
+  "time-remaining": "remaining time",
+  "original-estimate": "original estimate",
 };
 
 function shown(field: HistoryField, value: Value): ReactNode {
   if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
-    // No sprint is the backlog (Phase 8 D2).
-    return <span className="text-muted">{field === "sprint" ? "the backlog" : "none"}</span>;
+    // No sprint is the backlog (Phase 8 D2). An empty remaining time reads as estimate less time
+    // spent (Phase 12 D17).
+    const empty = field === "sprint" ? "the backlog" : field === "time-remaining" ? "not set" : "none";
+    return <span className="text-muted">{empty}</span>;
   }
   if ((field === "dueDate" || field === "startDate") && typeof value === "string") return formatDay(value);
   // An epic, by key (Phase 9 D12).
   if (field === "parent") return String(value);
+  // Durations such as "1h 30m" (Phase 12 D11).
+  if (field === "time-remaining" || field === "original-estimate") return String(value);
   if (Array.isArray(value)) return value.join(", ");
   return <q className="break-words">{String(value)}</q>;
 }
@@ -122,6 +128,38 @@ function describe(entry: HistoryEntry): ReactNode {
   }
 }
 
+/** One history change, in words, with when and any earlier text. */
+export function HistoryRow({ entry }: { entry: HistoryEntry }) {
+  return (
+    <>
+      <p>
+        <span className="font-medium">{entry.actorName}</span> {describe(entry)}
+      </p>
+      <p className="text-xs text-muted">
+        <DateText value={entry.occurredAt} time />
+      </p>
+      {(entry.field === "description" || entry.customField?.type === "long-text") &&
+        entry.from &&
+        typeof entry.from === "object" &&
+        !Array.isArray(entry.from) && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-link">
+              Earlier {entry.field === "description" ? "description" : entry.customField?.name}
+            </summary>
+            <div className="mt-1 rounded-md border border-line px-3 py-1">
+              <RichText
+                doc={entry.from}
+                names={{}}
+                unknownName="someone"
+                label={`Earlier ${entry.field === "description" ? "description" : entry.customField?.name}`}
+              />
+            </div>
+          </details>
+        )}
+    </>
+  );
+}
+
 /** An item's history, newest first, for anyone who can view the item (9.3, D20). */
 export function ItemHistory({ entries }: { entries: HistoryEntry[] }) {
   if (entries.length === 0) return <Empty>No history yet.</Empty>;
@@ -129,30 +167,7 @@ export function ItemHistory({ entries }: { entries: HistoryEntry[] }) {
     <List label="History">
       {entries.map((entry) => (
         <li key={entry.id} className="px-3 py-2 text-sm">
-          <p>
-            <span className="font-medium">{entry.actorName}</span> {describe(entry)}
-          </p>
-          <p className="text-xs text-muted">
-            <DateText value={entry.occurredAt} time />
-          </p>
-          {(entry.field === "description" || entry.customField?.type === "long-text") &&
-            entry.from &&
-            typeof entry.from === "object" &&
-            !Array.isArray(entry.from) && (
-              <details className="mt-1">
-                <summary className="cursor-pointer text-link">
-                  Earlier {entry.field === "description" ? "description" : entry.customField?.name}
-                </summary>
-                <div className="mt-1 rounded-md border border-line px-3 py-1">
-                  <RichText
-                    doc={entry.from}
-                    names={{}}
-                    unknownName="someone"
-                    label={`Earlier ${entry.field === "description" ? "description" : entry.customField?.name}`}
-                  />
-                </div>
-              </details>
-            )}
+          <HistoryRow entry={entry} />
         </li>
       ))}
     </List>

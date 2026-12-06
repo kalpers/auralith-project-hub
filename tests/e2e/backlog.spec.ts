@@ -192,6 +192,7 @@ test("completing the sprint sends what isn't done back to the backlog (5.4, D6)"
   expect((await keysIn(admin, "Backlog")).sort()).toEqual([key(2), key(3)].sort());
   await expect(section(admin, sprintName())).toHaveCount(0);
   await admin.goto(`/items/${key(2)}`);
+  await admin.getByRole("tab", { name: "History" }).click();
   await expect(
     admin.getByText(new RegExp(String.raw`moved the item from\s*${sprintName()}\s*to\s*the backlog`)),
   ).toBeVisible();

@@ -132,7 +132,7 @@ for (const mode of ["light", "dark"] as const) {
     // The description editor open, with its toolbar.
     await person.goto(`/items/${ids.projectKey}-1`);
     await person.getByRole("button", { name: "Edit description" }).click();
-    await expect(person.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+    await expect(person.getByRole("region", { name: "Description" }).getByRole("toolbar", { name: "Formatting" })).toBeVisible();
     await expectAccessible(person, `description editor (${mode})`);
     await snap(person, "item-editor", mode);
     // The status menu open, and the resolution choice for a move into Done (Phase 6 D18).

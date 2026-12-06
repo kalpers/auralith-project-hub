@@ -118,6 +118,7 @@ test("dragging a card moves the item, and another browser sees it within 2 secon
 
   // The item's history says it moved, as from the item screen.
   await first.goto(`/items/${key(1)}`);
+  await first.getByRole("tab", { name: "History" }).click();
   await expect(first.getByText(/changed the status from\s*Backlog\s*to\s*In progress/)).toBeVisible();
 });
 

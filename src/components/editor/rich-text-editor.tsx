@@ -82,6 +82,7 @@ export function RichTextEditor({
   label,
   onChange,
   uploads,
+  findPeople,
 }: {
   initial: RichText | null;
   names: Record<string, string>;
@@ -89,10 +90,14 @@ export function RichTextEditor({
   label: string;
   onChange: (doc: JSONContent) => void;
   uploads?: ImageUploads;
+  /** Who `@` finds; by default people who can browse the project. Comments offer the item's (Phase 12 D6). */
+  findPeople?: (query: string) => Promise<Person[]>;
 }) {
   const [mention, setMention] = useState<MentionState | null>(null);
   const mentionRef = useRef<MentionState | null>(null);
   const onChangeRef = useRef(onChange);
+  // The editor is made once, and one editor always searches the same place.
+  const [peopleSearch] = useState(() => findPeople);
   const [imageStatus, setImageStatus] = useState<{ kind: "status" | "alert"; text: string } | null>(null);
   const addImagesRef = useRef<(files: File[], at?: number) => boolean>(() => false);
   useEffect(() => {
@@ -107,6 +112,7 @@ export function RichTextEditor({
       char: "@",
       items: async ({ query }) => {
         if ([...query.trim()].length < 2) return [];
+        if (peopleSearch) return peopleSearch(query);
         const result = await findProjectPeopleAction({ projectId, query });
         return result.ok ? result.value : [];
       },

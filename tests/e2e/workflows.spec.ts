@@ -129,6 +129,7 @@ test("moving into Done asks for a resolution, and leaving Done clears it (3.6, D
   await expect(statusButton(fay, "Selected")).toBeVisible();
   await expect(statusButton(eli, "Selected")).toBeVisible(LIVE);
   await expect(details(eli).getByText("Resolution", { exact: true })).toHaveCount(0);
+  await eli.getByRole("tab", { name: "History" }).click();
   await expect(eli.getByText(/changed the resolution from\s*Won't do\s*to\s*none/)).toBeVisible();
 });
 

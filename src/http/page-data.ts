@@ -18,6 +18,9 @@ import {
   projectHasBacklog,
   projectHasTimeline,
 } from "@/modules/projects/projects";
+import { listComments } from "@/modules/comments/comments";
+import type { CommentOrder } from "@/modules/comments/comment-rules";
+import { listWorkLogs } from "@/modules/time-tracking/work-logs";
 import { listItemLinks } from "@/modules/work-items/links";
 import { getTimeline } from "@/modules/work-items/timeline";
 import type { TimelineView } from "@/modules/work-items/timeline-rules";
@@ -181,7 +184,7 @@ export const loadCreateItemPage = (actor: Actor, key: string, parentKey: string)
 export const loadItemPage = (
   actor: Actor,
   key: { projectKey: string; number: number },
-  options: { children?: number } = {},
+  options: { children?: number; comments?: number; order?: CommentOrder } = {},
 ) =>
   loadForPage(async () => {
     const item = await getItem(getDatabase(), actor, key, options);
@@ -189,6 +192,13 @@ export const loadItemPage = (
       item,
       links: await listItemLinks(getDatabase(), actor, item.id),
       history: await listItemHistory(getDatabase(), actor, item.id),
+      // The activity (9.4, Phase 12 D10): comments and work logs beside the history.
+      comments: await listComments(getDatabase(), actor, {
+        itemId: item.id,
+        limit: options.comments,
+        order: options.order,
+      }),
+      workLogs: await listWorkLogs(getDatabase(), actor, item.id),
       restriction: item.permissions.includes("items.edit")
         ? await getItemRestriction(getDatabase(), actor, item.id)
         : null,

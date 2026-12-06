@@ -145,6 +145,14 @@ export const auditEventDefinitions = {
     reordered: z.boolean(),
   }),
   "boards.card-fields-changed": z.strictObject({ fieldIds: ids }),
+  // Comments and time tracking (Phase 12 D21): one person acting on another's words or time. The
+  // comment or log is the target; IDs only, never text, notes or durations.
+  "comments.deleted-by-admin": z.strictObject({ itemId: z.uuid(), authorUserId: z.uuid() }),
+  "time-tracking.log-corrected-by-admin": z.strictObject({
+    itemId: z.uuid(),
+    loggedByUserId: z.uuid(),
+    removed: z.boolean(),
+  }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;
