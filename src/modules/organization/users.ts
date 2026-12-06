@@ -4,6 +4,9 @@ import type { Database } from "@/db";
 import {
   accountNotices,
   groupMemberships,
+  itemWatches,
+  notificationPreferences,
+  notifications,
   organizationRoleAssignments,
   organizations,
   projectRoleGrants,
@@ -404,6 +407,10 @@ export async function anonymizeUser(
     await tx.delete(groupMemberships).where(eq(groupMemberships.userId, user.id));
     await tx.delete(projectRoleGrants).where(eq(projectRoleGrants.userId, user.id));
     await tx.delete(accountNotices).where(eq(accountNotices.userId, user.id));
+    // Their notices, watches and choices go too (Phase 13 D19).
+    await tx.delete(notifications).where(eq(notifications.userId, user.id));
+    await tx.delete(itemWatches).where(eq(itemWatches.userId, user.id));
+    await tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, user.id));
     await audit(tx, actor!, user, "users.anonymized");
   });
 }

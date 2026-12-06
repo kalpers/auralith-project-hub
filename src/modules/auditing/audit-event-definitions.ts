@@ -34,6 +34,11 @@ export const auditEventDefinitions = {
     from: z.number().int().min(1).max(500),
     to: z.number().int().min(1).max(500),
   }),
+  // Phase 13 D25: IANA time zone names, for due date reminders.
+  "organization.time-zone-changed": z.strictObject({
+    from: z.string().min(1).max(64),
+    to: z.string().min(1).max(64),
+  }),
   // Phase 11 D10, D25: the item (absent for a create-form upload) and nothing about the file.
   "files.infected-refused": z.strictObject({ itemId: z.uuid().nullable(), projectId: z.uuid() }),
   "organization.admin-added": none,

@@ -14,8 +14,10 @@ import {
   insertPlannedSprint,
   lockSprintForPlanning,
   requireSprint,
+  sprintAssignees,
   SprintRefusedError,
 } from "@/modules/sprints/sprints";
+import { announceSprint } from "@/modules/notifications/notification-events";
 import { writeHistoryForItems } from "@/modules/work-items/history";
 
 /** Where unfinished items go (5.4, Phase 8 D6). */
@@ -62,6 +64,8 @@ export async function completeSprint(
         if (sprint.state !== "active") throw new SprintRefusedError("not-active");
         if (sprint.version !== input.expectedVersion) throw new AppError("conflict");
         const { destination } = input;
+        // Before anything moves, so people whose items leave it hear of it too (Phase 13 C1).
+        const assignees = await sprintAssignees(tx, sprint.id);
 
         const unfinished = await tx
           .select({ id: workItems.id, organizationId: workItems.organizationId, projectId: workItems.projectId })
@@ -130,6 +134,8 @@ export async function completeSprint(
           details: { itemsMoved: unfinished.length, destination: destination.kind, nextSprintId: targetId },
         });
         await announceProjectChange(tx, { projectId: project.id, change: "sprint" });
+        // One notice for its assignees; the items moved tell nobody of their own (C1, C5).
+        await announceSprint(tx, project, { sprintId: sprint.id, change: "completed", actorUserId: user.id, assignees });
         return targetId ? { sprintId: sprint.id, nextSprintId: targetId } : { sprintId: sprint.id };
       },
     });

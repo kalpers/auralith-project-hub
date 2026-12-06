@@ -5,7 +5,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { getDatabase } from "@/db";
 import {
-  accountNotices,
   auditEvents,
   itemAccessRequests,
   itemTypes,
@@ -53,6 +52,7 @@ import {
 } from "@/modules/work-items/work-items";
 
 import { actorFor, createUser } from "../../helpers/accounts";
+import { deliverNotices, storedNotices } from "../../helpers/notifications";
 import { createTestItem, paragraphDoc } from "../../helpers/items";
 import {
   builtInTypeId,
@@ -497,25 +497,23 @@ describe("restricted items (12.5, 12.6, D21 to D24)", () => {
     await removeRestrictionAsAdmin(db(), w.admin.actor, {
       projectId: w.project.id,
       itemId,
-      emailEnabled: true,
     });
     expect((await getItem(db(), w.bob.actor, { id: itemId })).summary).toBe("Admin can't read me");
-    const notices = await db()
-      .select({ kind: accountNotices.kind })
-      .from(accountNotices)
-      .where(eq(accountNotices.userId, w.alice.user.id));
-    expect(notices.map((n) => n.kind)).toContain("item_restriction_removed");
+    // The reporter is told through notifications (Phase 13 D14), from an outbox event of IDs only.
     const [outbox] = await db()
       .select({ payload: outboxEvents.payload })
       .from(outboxEvents)
-      .where(sql`${outboxEvents.payload}->>'kind' = 'item_restriction_removed'`);
-    expect(outbox.payload).toEqual({ userId: w.alice.user.id, kind: "item_restriction_removed" });
+      .where(and(eq(outboxEvents.event, "notifications.restriction-removed"), sql`${outboxEvents.payload}->>'itemId' = ${itemId}`));
+    expect(outbox.payload).toEqual({ itemId, actorUserId: w.admin.user.id });
+    await deliverNotices();
+    expect(
+      (await storedNotices(w.alice.user.id)).filter((n) => n.itemId === itemId).map((n) => n.kind),
+    ).toEqual(["restriction_removed"]);
     expect(
       await code(() =>
         removeRestrictionAsAdmin(db(), w.admin.actor, {
           projectId: w.project.id,
           itemId,
-          emailEnabled: false,
         }),
       ),
     ).toBe("not_found");
@@ -606,25 +604,23 @@ describe("access requests (12.7, C6, D25)", () => {
     const visible = await createTestItem(w.alice.actor, w.project.id);
     const before = await db().select({ id: itemAccessRequests.id }).from(itemAccessRequests);
     for (const key of [visible.key, `${w.project.key}-999999`, "NOPE-1", "not a key"]) {
-      await requestItemAccess(db(), w.bob.actor, { key, note: "", emailEnabled: false });
+      await requestItemAccess(db(), w.bob.actor, { key, note: "" });
     }
     expect((await db().select({ id: itemAccessRequests.id }).from(itemAccessRequests)).length).toBe(
       before.length,
     );
-    await requestItemAccess(db(), w.bob.actor, { key: hidden.key.toLowerCase(), note: "Please", emailEnabled: true });
-    await requestItemAccess(db(), w.bob.actor, { key: hidden.key, note: "Again", emailEnabled: false });
+    await requestItemAccess(db(), w.bob.actor, { key: hidden.key.toLowerCase(), note: "Please" });
+    await requestItemAccess(db(), w.bob.actor, { key: hidden.key, note: "Again" });
     const requests = await listProjectAccessRequests(db(), w.admin.actor, w.project.id);
     const mine = requests.filter((r) => r.itemId === hidden.itemId);
     expect(mine).toHaveLength(1);
     // The admin can't view it, so no summary (D25).
     expect(mine[0]).toMatchObject({ key: hidden.key, note: "Please", summary: null, restricted: true });
-    // Admins and the person who set the restriction are told (C6).
+    // Admins and the person who set the restriction are told (C6), by notification (Phase 13 D14).
+    await deliverNotices();
     for (const answerer of [w.admin, w.alice]) {
-      const kinds = await db()
-        .select({ kind: accountNotices.kind })
-        .from(accountNotices)
-        .where(eq(accountNotices.userId, answerer.user.id));
-      expect(kinds.map((k) => k.kind)).toContain("item_access_requested");
+      const kinds = (await storedNotices(answerer.user.id)).filter((n) => n.itemId === hidden.itemId);
+      expect(kinds.map((k) => k.kind)).toEqual(["access_requested"]);
     }
     // The setter sees it on the item, adds the requester, and it closes.
     const item = await getItem(db(), w.alice.actor, { id: hidden.itemId });
@@ -641,7 +637,7 @@ describe("access requests (12.7, C6, D25)", () => {
 
   it("reaches admins for someone outside the project, who can dismiss it", async () => {
     const { key, itemId } = await createTestItem(w.alice.actor, w.project.id);
-    await requestItemAccess(db(), w.outsider.actor, { key, note: "", emailEnabled: false });
+    await requestItemAccess(db(), w.outsider.actor, { key, note: "" });
     const [request] = (await listProjectAccessRequests(db(), w.admin.actor, w.project.id)).filter(
       (r) => r.itemId === itemId,
     );
@@ -655,7 +651,7 @@ describe("access requests (12.7, C6, D25)", () => {
     const asker = await person();
     for (let index = 0; index < 22; index += 1) {
       const { key } = await createTestItem(w.alice.actor, w.project.id);
-      await requestItemAccess(db(), asker.actor, { key, note: "", emailEnabled: false });
+      await requestItemAccess(db(), asker.actor, { key, note: "" });
     }
     const open = await db()
       .select({ id: itemAccessRequests.id })
@@ -664,7 +660,7 @@ describe("access requests (12.7, C6, D25)", () => {
     expect(open).toHaveLength(20);
     expect(
       await code(() =>
-        requestItemAccess(db(), asker.actor, { key: "X-1", note: "x".repeat(501), emailEnabled: false }),
+        requestItemAccess(db(), asker.actor, { key: "X-1", note: "x".repeat(501) }),
       ),
     ).toBe("validation_failed");
   });

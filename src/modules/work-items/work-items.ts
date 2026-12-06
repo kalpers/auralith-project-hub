@@ -13,6 +13,7 @@ import {
   sprints,
   users,
   workflowStatuses,
+  workItemFieldValues,
   workItemHistory,
   workItemLabels,
   workItemRestrictions,
@@ -49,6 +50,8 @@ import {
 } from "@/modules/files/attachments";
 import { createFormFields, historyNames, itemFieldsView, writeNewItemFields } from "@/modules/fields/field-values";
 import { commentImageBodies } from "@/modules/comments/comments";
+import { isDocument, newlyMentioned } from "@/modules/notifications/notification-rules";
+import { autoWatch } from "@/modules/notifications/watching";
 import { itemTime } from "@/modules/time-tracking/work-logs";
 import { formatDuration, parseDuration } from "@/modules/time-tracking/time-rules";
 import type { FieldValue } from "@/modules/fields/field-rules";
@@ -493,6 +496,16 @@ export async function createItem(
             .set({ assigneeUserId: input.assigneeUserId })
             .where(eq(workItems.id, item.id));
         }
+        // The reporter and assignee watch it (11.1, Phase 13 D2).
+        await autoWatch(tx, item, [user.id, input.assigneeUserId]);
+        // People mentioned in its text, as stored (Phase 13 D8).
+        const longText = await tx
+          .select({ value: workItemFieldValues.richValue })
+          .from(workItemFieldValues)
+          .where(and(eq(workItemFieldValues.itemId, item.id), eq(workItemFieldValues.fieldType, "long-text")));
+        const mentioned = [description, ...longText.map((row) => row.value)].flatMap((doc) =>
+          newlyMentioned(null, isDocument(doc) ? doc : null),
+        );
         // A sprint and estimate from the start are recorded too, so reports can rebuild scope (C4).
         await writeHistory(tx, item, user.id, [
           { field: "created", from: null, to: null },
@@ -506,7 +519,7 @@ export async function createItem(
           ...(parent && type.level === "standard"
             ? [{ field: "parent" as const, from: null, to: parent.item.id }]
             : []),
-        ]);
+        ], { assigned: input.assigneeUserId ?? null, mentioned });
         await announceItemChange(tx, {
           projectId: project.id,
           itemId: item.id,
@@ -1114,6 +1127,8 @@ export async function updateItemField(
       case "assignee": {
         if (value !== null && typeof value !== "string") throw invalid();
         if (value) await assertAssignable(tx, item.id, value);
+        // The new assignee watches it (11.1, Phase 13 D2).
+        if (value && value !== current) await autoWatch(tx, item, [value]);
         next = value;
         changes.assigneeUserId = value;
         break;

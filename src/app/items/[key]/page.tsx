@@ -34,6 +34,7 @@ import { ItemLinks } from "@/components/item-links";
 import { ItemAttachments } from "@/components/files/item-attachments";
 import { LiveRefresh } from "@/components/live-refresh";
 import { ImageSizesProvider } from "@/components/rich-image";
+import { ItemWatch } from "@/components/item-watch";
 import { RestrictionEditor } from "@/components/restriction-editor";
 import { Page } from "@/components/signed-in-page";
 import { StatusField } from "@/components/status-field";
@@ -73,7 +74,7 @@ export default async function ItemPage({
   // Threads shown, and the order this browser chose (Phase 12 D8).
   const commentCount = count(query.comments);
   const order = parseCommentOrder((await cookies()).get(ORDER_COOKIE)?.value);
-  const { item, links, history, restriction, comments, workLogs } = await loadItemPage(actor, key, {
+  const { item, links, history, restriction, comments, workLogs, watch } = await loadItemPage(actor, key, {
     children,
     comments: commentCount,
     order,
@@ -299,6 +300,7 @@ export default async function ItemPage({
         </div>
 
         <aside aria-label="Details" className="min-w-0">
+          <ItemWatch itemId={item.id} watch={watch} />
           <h2 className="mb-1 text-lg font-semibold">Details</h2>
           <dl className="divide-y divide-line rounded-lg border border-line px-3">
             <Detail label="Status">

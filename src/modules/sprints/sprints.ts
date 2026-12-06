@@ -21,6 +21,7 @@ import { RECENT_HOURS } from "@/modules/boards/board-rules";
 import { backlogColumn, sprintSummary } from "@/modules/boards/boards";
 import { rankOrder } from "@/modules/boards/item-ranks";
 import { announceProjectChange } from "@/modules/live-updates/live-events";
+import { announceSprint } from "@/modules/notifications/notification-events";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
 import { itemAccess, itemFilter } from "@/modules/permissions/item-access";
 import { requireProjectPermission, type AuthorizedProject } from "@/modules/permissions/project-access";
@@ -108,6 +109,23 @@ export async function sprintItemCount(tx: Transaction, sprintId: string): Promis
     .from(workItems)
     .where(eq(workItems.sprintId, sprintId));
   return total;
+}
+
+/**
+ * The people assigned items in a sprint, its subtasks' included, for its notices (Phase 13 C1).
+ * Their access is checked when the notices are made.
+ */
+export async function sprintAssignees(tx: Transaction, sprintId: string): Promise<string[]> {
+  const rows = await tx
+    .selectDistinct({ id: workItems.assigneeUserId })
+    .from(workItems)
+    .where(
+      and(
+        sql`${workItems.assigneeUserId} is not null`,
+        sql`(${workItems.sprintId} = ${sprintId} or ${workItems.parentId} in (select p.id from work_items p where p.sprint_id = ${sprintId}))`,
+      ),
+    );
+  return rows.map((row) => row.id!).sort();
 }
 
 /** Locks a sprint that items are being planned into, and checks it may take `adding` more (D3, D4). */
@@ -371,6 +389,13 @@ export async function startSprint(
             details: {},
           });
           await announceProjectChange(tx, { projectId: project.id, change: "sprint" });
+          // Its assignees hear of it after commit (11.2, Phase 13 C1).
+          await announceSprint(tx, project, {
+            sprintId: sprint.id,
+            change: "started",
+            actorUserId: user.id,
+            assignees: await sprintAssignees(tx, sprint.id),
+          });
           return { sprintId: sprint.id };
         },
       });

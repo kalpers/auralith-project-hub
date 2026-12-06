@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ActionForm } from "@/components/action-form";
 import { AppearanceChoice } from "@/components/appearance-choice";
 import { DateText } from "@/components/dates";
-import { Badge, Field, List, Section } from "@/components/fields";
+import { Badge, Field, LinkButton, List, Section } from "@/components/fields";
 import { Page } from "@/components/signed-in-page";
 import { TwoStepSetup } from "@/components/two-step-setup";
 import { requirePageAccount } from "@/http/current-actor";
@@ -46,6 +46,14 @@ export default async function AccountPage() {
           Light or dark, or the same as your device. Kept for you wherever you sign in.
         </p>
         <AppearanceChoice current={account.appearance} inline />
+      </Section>
+      <Section title="Notifications">
+        <p className="text-sm">
+          Choose which notifications are also emailed to you, and whether you watch items automatically.
+        </p>
+        <p className="mt-3">
+          <LinkButton href="/account/notifications">Notification settings</LinkButton>
+        </p>
       </Section>
       <Section title="Password">
         <ActionForm action={changePasswordAction} submit="Change password">

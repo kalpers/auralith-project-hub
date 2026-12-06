@@ -20,6 +20,9 @@ import {
   type RichText,
 } from "@/modules/work-items/content";
 import { touchItem } from "@/modules/work-items/touch-item";
+import { announceComment } from "@/modules/notifications/notification-events";
+import { newlyMentioned } from "@/modules/notifications/notification-rules";
+import { autoWatch } from "@/modules/notifications/watching";
 
 import {
   MAX_COMMENTS_PER_ITEM,
@@ -193,6 +196,14 @@ export async function addComment(
           })
           .returning({ id: itemComments.id });
         await touchItem(tx, item);
+        // The author watches the item, and watchers and mentioned people hear of it after commit
+        // (11.1, 11.2, Phase 13 D2, D8). IDs only.
+        await autoWatch(tx, item, [user.id]);
+        await announceComment(tx, item, {
+          commentId: comment.id,
+          mentioned: newlyMentioned(null, settled.doc),
+          edited: false,
+        });
         return { commentId: comment.id };
       },
     });
@@ -238,6 +249,12 @@ export async function editComment(
       })
       .where(eq(itemComments.id, comment.id));
     await touchItem(tx, authorized.item);
+    // Only people newly mentioned by the edit are told (Phase 13 D8).
+    await announceComment(tx, authorized.item, {
+      commentId: comment.id,
+      mentioned: newlyMentioned(current, settled.doc),
+      edited: true,
+    });
     return { outcome: "saved", ...(settled.leftOut > 0 && { imagesLeftOut: settled.leftOut }) };
   });
 }

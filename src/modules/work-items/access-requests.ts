@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import {
@@ -12,7 +12,7 @@ import {
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
-import { createNotice } from "@/modules/auth/account-events";
+import { announceAccessRequest } from "@/modules/notifications/notification-events";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
 import {
   getItemPermissions,
@@ -44,12 +44,13 @@ function about(actor: Actor, project: { organizationId: string; sbuId: string },
 /**
  * Asks for access to the item at an address (12.7, D25). The result is the same whether or not the
  * item exists, the person can already see it, a request is open or the limit is reached. A request
- * goes to the project's administrators, and for a restricted item to whoever set it (C6).
+ * goes to the project's administrators, and for a restricted item to whoever set it (C6), as a
+ * notification (Phase 13 D14).
  */
 export async function requestItemAccess(
   database: Database,
   actor: Actor | null,
-  input: { key: string; note: string; emailEnabled: boolean },
+  input: { key: string; note: string },
 ): Promise<void> {
   await withTransaction(database, async (tx) => {
     const user = await requireUser(tx, actor);
@@ -95,23 +96,8 @@ export async function requestItemAccess(
     if (!created) return;
     await writeAuditEvent(tx, { ...about(actor!, project, item.id), event: "items.access-requested", details: {} });
 
-    const answerers = await tx
-      .select({ id: users.id, organizationId: users.organizationId })
-      .from(users)
-      .where(
-        and(
-          eq(users.organizationId, project.organizationId),
-          eq(users.status, "active"),
-          ne(users.id, user.id),
-          sql`(${holdsOnProject(sql`${users.id}`, project.id, "project.administer")} or (
-            exists (select 1 from ${workItemRestrictions} r where r.item_id = ${item.id} and r.set_by_user_id = ${users.id})
-            and ${holdsOnItem(sql`${users.id}`, item.id, "items.edit")}
-          ))`,
-        ),
-      );
-    for (const person of answerers) {
-      await createNotice(tx, person, "item_access_requested", input.emailEnabled);
-    }
+    // Those who may answer hear of it after commit (12.7, Phase 13 D14). The worker finds them.
+    await announceAccessRequest(tx, { id: created.id, organizationId: item.organizationId });
   });
 }
 

@@ -2,20 +2,53 @@ import { randomUUID } from "node:crypto";
 
 import { workItemHistory } from "@/db/schema";
 import type { Transaction } from "@/infrastructure/transactions/with-transaction";
+import { announceItemChanged } from "@/modules/notifications/notification-events";
+import { isDocument, newlyMentioned } from "@/modules/notifications/notification-rules";
 
+import type { RichText } from "./content";
 import type { HistoryField } from "./item-rules";
 
 export type HistoryEntry = { field: HistoryField; from: unknown; to: unknown };
 
 /**
+ * Who a save tells besides watchers (Phase 13 D8): people it assigns or newly mentions. Assignment
+ * and mentions in the description and long text fields are found in the entries; `assigned` and
+ * `mentioned` add those the entries don't show, such as a new item's. `false` tells nobody, for
+ * changes made by a published workflow (C5).
+ */
+export type HistoryNotice = false | { assigned?: string | null; mentioned?: string[] };
+
+/** The people a save assigns and newly mentions, from its entries. */
+function namedIn(entries: HistoryEntry[]): { assigned: string | null; mentioned: string[] } {
+  let assigned: string | null = null;
+  const mentioned = new Set<string>();
+  for (const entry of entries) {
+    if (entry.field === "assignee" && typeof entry.to === "string") assigned = entry.to;
+    if (entry.field === "description") {
+      for (const id of newlyMentioned(entry.from as RichText | null, entry.to as RichText | null)) mentioned.add(id);
+    }
+    if (entry.field === "custom-field") {
+      const from = (entry.from as { value?: unknown } | null)?.value;
+      const to = (entry.to as { value?: unknown } | null)?.value;
+      if (isDocument(to)) {
+        for (const id of newlyMentioned(isDocument(from) ? from : null, to)) mentioned.add(id);
+      }
+    }
+  }
+  return { assigned, mentioned: [...mentioned] };
+}
+
+/**
  * Records one save's changes, in the command's transaction (9.3, D20). Values are IDs for people,
- * types and priorities, and the content itself for text. Rows are never changed.
+ * types and priorities, and the content itself for text. Rows are never changed. Notices about the
+ * save are made after commit, from an outbox event that holds IDs only (Phase 13 D7).
  */
 export async function writeHistory(
   tx: Transaction,
   item: { id: string; organizationId: string; projectId: string },
   actorUserId: string,
   entries: HistoryEntry[],
+  notice: HistoryNotice = {},
 ): Promise<void> {
   if (entries.length === 0) return;
   const changeId = randomUUID();
@@ -31,6 +64,13 @@ export async function writeHistory(
       toValue: entry.to ?? null,
     })),
   );
+  if (notice === false) return;
+  const named = namedIn(entries);
+  await announceItemChanged(tx, item, {
+    changeId,
+    assigned: notice.assigned ?? named.assigned,
+    mentioned: [...new Set([...named.mentioned, ...(notice.mentioned ?? [])])].sort(),
+  });
 }
 
 /**

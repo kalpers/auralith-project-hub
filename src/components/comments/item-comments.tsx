@@ -316,7 +316,7 @@ function CommentView({
   };
 
   return (
-    <article aria-label={`Comment by ${comment.author.name}`} className="py-2">
+    <article id={`comment-${comment.id}`} aria-label={`Comment by ${comment.author.name}`} className="scroll-mt-20 py-2">
       <p className="text-sm">
         <span className="font-medium">{comment.author.name}</span>{" "}
         <span className="text-xs text-muted">

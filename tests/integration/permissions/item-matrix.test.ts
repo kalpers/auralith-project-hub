@@ -9,6 +9,7 @@ import {
   itemComments,
   itemWorkLogs,
   linkTypes,
+  notifications,
   projectRolePermissions,
   sbuMemberships,
   users,
@@ -24,6 +25,9 @@ import * as fieldsModule from "@/modules/fields/fields";
 import * as attachmentsModule from "@/modules/files/attachments";
 import * as downloadsModule from "@/modules/files/downloads";
 import * as projectFieldsModule from "@/modules/fields/project-fields";
+import * as notificationsModule from "@/modules/notifications/notifications";
+import * as preferencesModule from "@/modules/notifications/preferences";
+import * as watchingModule from "@/modules/notifications/watching";
 import { openLiveTopic } from "@/modules/live-updates/live-hub";
 import type { Actor } from "@/modules/permissions/authorize";
 import * as requestsModule from "@/modules/work-items/access-requests";
@@ -122,6 +126,9 @@ let pendingId: string;
 let commentId: string;
 let restrictedCommentId: string;
 let restrictedLogId: string;
+let setterNoticeId: string;
+let restrictedNoticeId: string;
+let restrictedSubtaskId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -186,6 +193,8 @@ const authorOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found",
 const authorOrAdmin: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"], refusal: "not_found", visible: BROWSERS };
 /** On the restricted item: the grantee sees it but neither wrote it nor administers the project. */
 const restrictedAuthor: Rule = { allowed: ["owning SBU member"], refusal: "not_found", visible: IN_RESTRICTION };
+/** Phase 13: a notification is its recipient's alone; anyone else gets "not found" (D15). */
+const recipientOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_found" };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
 
@@ -366,7 +375,6 @@ const operations: Record<string, Operation> = {
       return restrictionsModule.removeRestrictionAsAdmin(db(), actor, {
         projectId,
         itemId: fresh.itemId,
-        emailEnabled: false,
       });
     },
   },
@@ -376,7 +384,6 @@ const operations: Record<string, Operation> = {
       requestsModule.requestItemAccess(db(), actor, {
         key: `${projectKey}-${itemNumber}`,
         note: "",
-        emailEnabled: false,
       }),
   },
   listProjectAccessRequests: {
@@ -683,6 +690,32 @@ const operations: Record<string, Operation> = {
     rule: members,
     run: (actor) => workLogsModule.setOriginalEstimate(db(), actor, { itemId, shown: 999, minutes: 1 }),
   },
+  // Phase 13: watching an item needs "browse" on it; a person's own notices and choices need only a session.
+  getItemWatch: { rule: browse, run: (actor) => watchingModule.getItemWatch(db(), actor, itemId) },
+  setItemWatch: {
+    rule: browse,
+    run: (actor) => watchingModule.setItemWatch(db(), actor, { itemId, watching: true }),
+  },
+  listNotifications: {
+    rule: everyone,
+    run: (actor) => notificationsModule.listNotifications(db(), actor, { unreadOnly: false }),
+  },
+  countUnread: { rule: everyone, run: (actor) => notificationsModule.countUnread(db(), actor) },
+  markAllRead: { rule: everyone, run: (actor) => notificationsModule.markAllRead(db(), actor) },
+  openNotification: {
+    rule: recipientOnly,
+    run: (actor) => notificationsModule.openNotification(db(), actor, setterNoticeId),
+  },
+  markNotificationRead: {
+    rule: recipientOnly,
+    run: (actor) => notificationsModule.markNotificationRead(db(), actor, setterNoticeId),
+  },
+  getMyPreferences: { rule: everyone, run: (actor) => preferencesModule.getMyPreferences(db(), actor) },
+  // Invalid, so an allowed call is refused as such and changes nothing.
+  setMyPreferences: {
+    rule: everyone,
+    run: (actor) => preferencesModule.setMyPreferences(db(), actor, { autoWatch: "yes" } as never),
+  },
 };
 
 /** The live stream (D17) is an operation too. */
@@ -849,6 +882,25 @@ const restrictedOperations: Record<string, Operation> = {
     rule: restricted,
     run: (actor) => workLogsModule.setOriginalEstimate(db(), actor, { itemId: restrictedId, shown: 999, minutes: 1 }),
   },
+  getItemWatch: { rule: restricted, run: (actor) => watchingModule.getItemWatch(db(), actor, restrictedId) },
+  // A subtask follows its parent's restriction (Phase 5 D21).
+  "getItemWatch of a subtask": {
+    rule: restricted,
+    run: (actor) => watchingModule.getItemWatch(db(), actor, restrictedSubtaskId),
+  },
+  "setItemWatch of a subtask": {
+    rule: restricted,
+    run: (actor) => watchingModule.setItemWatch(db(), actor, { itemId: restrictedSubtaskId, watching: true }),
+  },
+  setItemWatch: {
+    rule: restricted,
+    run: (actor) => watchingModule.setItemWatch(db(), actor, { itemId: restrictedId, watching: true }),
+  },
+  // The setter's notice about the restricted item opens for the setter alone (D14).
+  openNotification: {
+    rule: recipientOnly,
+    run: (actor) => notificationsModule.openNotification(db(), actor, restrictedNoticeId),
+  },
 };
 
 function expected(person: Who, rule: Rule): Result {
@@ -974,12 +1026,24 @@ beforeAll(async () => {
   restrictedCommentId = await freshComment(restrictedId);
   restrictedLogId = await freshLog(restrictedId);
 
+  // Phase 13: notices for the setter about both items, read or not.
+  const notice = (on: string) =>
+    db()
+      .insert(notifications)
+      .values({ organizationId, userId: setterId, kind: "commented", projectId, itemId: on, actorUserId: owningAdmin.user.id, commentId: on === itemId ? commentId : restrictedCommentId })
+      .returning({ id: notifications.id });
+  setterNoticeId = (await notice(itemId))[0].id;
+  restrictedNoticeId = (await notice(restrictedId))[0].id;
+
   // A planned sprint, and a running one holding the three items, so the Scrum board shows them
   // (Phase 8 D16). Items made later stay in the backlog.
   plannedSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
   activeSprintId = (await sprintsModule.createSprint(db(), owningAdmin.actor, { projectId, name: null })).sprintId;
   await planInto(owningMember.actor, activeSprintId, [itemId, restrictedId, restrictedRequestItem]);
   await startTestSprint(owningAdmin.actor, activeSprintId);
+  // Phase 13: a subtask of another restricted item, outside the sprint so the board is unchanged.
+  const subtaskParent = await createTestItem(owningMember.actor, projectId, { restriction: members });
+  restrictedSubtaskId = (await createTestItem(owningMember.actor, projectId, { parentId: subtaskParent.itemId })).itemId;
 
   const ended = await actorFor(plain.user);
   await db()
@@ -1068,6 +1132,12 @@ const notProtected = [
   "timeSpent",
   "itemTime",
   "readWorkLogs",
+  // Phase 13: called inside commands and reads that have already checked access, or by the worker.
+  "sprintAssignees",
+  "autoWatch",
+  "readItemWatch",
+  "loadPreferences",
+  "deleteOldNotifications",
 ];
 
 it("covers every exported operation", () => {
@@ -1093,6 +1163,9 @@ it("covers every exported operation", () => {
     downloadsModule,
     commentsModule,
     workLogsModule,
+    watchingModule,
+    notificationsModule,
+    preferencesModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1149,12 +1222,14 @@ describe("lists agree with single checks (D22)", () => {
       descending: false,
       page: 1,
     });
-    // Every item here but the epic is an unfinished task, so the backlog holds exactly the list
+    // Every item here but the epic (and the subtask) is an unfinished task, so the backlog holds exactly the list
     // without the epic, which backlogs leave out (Phase 8 D8, Phase 9), and the board exactly the
     // running sprint's section of it (D16).
     const backlog = await sprintsModule.getBacklog(db(), actor, { projectKey, view: backlogView });
-    const standard = items.filter((item) => item.id !== epicId);
-    expect(standard).toHaveLength(items.length - 1);
+    // Phase 13 adds a subtask of the restricted item, which backlogs show only under its parent.
+    const left = [epicId, restrictedSubtaskId];
+    const standard = items.filter((item) => !left.includes(item.id));
+    expect(standard).toHaveLength(items.length - left.filter((id) => items.some((item) => item.id === id)).length);
     expect(backlog.rows.map((row) => row.id).sort()).toEqual(standard.map((item) => item.id).sort());
     const inSprint = backlog.rows.filter((row) => row.section === activeSprintId).map((row) => row.id);
     expect([...shown].sort()).toEqual(inSprint.sort());
@@ -1316,6 +1391,13 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
     setRemainingTime: (actor, id) => workLogsModule.setRemainingTime(db(), actor, { itemId: id, shown: 999, minutes: 1 }),
     setOriginalEstimate: (actor, id) =>
       workLogsModule.setOriginalEstimate(db(), actor, { itemId: id, shown: 999, minutes: 1 }),
+    // Phase 13: watching, and a notice about the restricted item against one that doesn't exist.
+    getItemWatch: (actor, id) => watchingModule.getItemWatch(db(), actor, id),
+    setItemWatch: (actor, id) => watchingModule.setItemWatch(db(), actor, { itemId: id, watching: false }),
+    "openNotification: someone's": (actor, id) =>
+      notificationsModule.openNotification(db(), actor, id === restrictedId ? restrictedNoticeId : id),
+    "markNotificationRead: someone's": (actor, id) =>
+      notificationsModule.markNotificationRead(db(), actor, id === restrictedId ? restrictedNoticeId : id),
   };
 
   it.each(hiders.flatMap((person) => Object.keys(byId).map((name) => [person, name] as const)))(

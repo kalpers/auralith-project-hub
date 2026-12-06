@@ -147,6 +147,7 @@ export async function updateSettingsAction(_previous: ActionState, form: FormDat
           .min(MIN_UPLOAD_MEGABYTES)
           .max(MAX_UPLOAD_MEGABYTES)
           .parse(text(form, "maxUploadMegabytes")),
+        timeZone: text(form, "timeZone").slice(0, 64),
         expectedVersion: version.parse(text(form, "version")),
       });
       refresh();

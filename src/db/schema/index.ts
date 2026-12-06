@@ -8,6 +8,7 @@ export * from "./fields";
 export * from "./files";
 export * from "./groups";
 export * from "./idempotency-keys";
+export * from "./notifications";
 export * from "./organization-role-assignments";
 export * from "./organizations";
 export * from "./outbox-events";

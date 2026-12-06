@@ -77,7 +77,8 @@ test("a member creates an item with a formatted description, and a subtask (2.1 
   await expect(description.locator("strong")).toHaveText("spare cells");
   await expect(description.locator("li")).toHaveText("North pier");
   const details = ben.getByRole("complementary", { name: "Details" });
-  await expect(details.getByText("Ben Bauer", { exact: true })).toBeVisible();
+  // The reporter, outside the watcher names (Phase 13).
+  await expect(details.locator("span").getByText("Ben Bauer", { exact: true })).toBeVisible();
   await expect(details.getByText("field-kit")).toBeVisible();
   await ben.getByRole("tab", { name: "History" }).click();
   await expect(ben.getByText("created the item")).toBeVisible();

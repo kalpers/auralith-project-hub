@@ -13,6 +13,9 @@ export const organizations = pgTable(
     requireTwoStep: boolean("require_two_step").notNull().default(false),
     // The largest upload, set by organization admins (10.2, Phase 11 D7).
     maxUploadMegabytes: integer("max_upload_megabytes").notNull().default(100),
+    // An IANA name, for due date reminders (Phase 13 C2, D25). Checked in the app, not here,
+    // because the list of zones changes with the server's time zone data.
+    timeZone: text("time_zone").notNull().default("UTC"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -28,5 +31,6 @@ export const organizations = pgTable(
       "organizations_max_upload_check",
       sql`${table.maxUploadMegabytes} between 1 and 500`,
     ),
+    check("organizations_time_zone_check", sql`length(${table.timeZone}) between 1 and 64`),
   ],
 );

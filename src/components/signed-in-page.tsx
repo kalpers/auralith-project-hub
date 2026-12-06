@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { requirePageAccount } from "@/http/current-actor";
-import { loadProjectHasBacklog, loadProjectHasTimeline } from "@/http/page-data";
+import { loadProjectHasBacklog, loadProjectHasTimeline, loadUnreadCount } from "@/http/page-data";
 import type { ProjectColor } from "@/modules/permissions/project-permissions";
 
 import { AdminSidebar } from "./admin-sidebar";
@@ -56,6 +56,7 @@ export async function Page({
   width?: keyof typeof WIDTHS;
 }) {
   const { actor, account } = await requirePageAccount();
+  const unread = await loadUnreadCount(actor);
   const content = (
     <main id="main" tabIndex={-1} className="px-4 py-6 outline-none sm:px-6 lg:px-10 lg:py-8">
       <div className={`mx-auto ${WIDTHS[width]}`}>
@@ -83,7 +84,7 @@ export async function Page({
     ]);
     return (
       <>
-        <AppBar account={account} />
+        <AppBar account={account} unread={unread} />
         <SidebarFrame
           title={project.name}
           label="Project"
@@ -115,7 +116,7 @@ export async function Page({
 
   return (
     <>
-      <AppBar account={account} />
+      <AppBar account={account} unread={unread} />
       {places.length > 0 ? (
         <SidebarFrame
           title="Administration"

@@ -77,8 +77,8 @@ export function projectFilter(userId: string, permission: ProjectPermission): SQ
   return sql`${projects.id} in (select a.project_id from ${projectAccess(userId)} a where a.permission = ${permission})`;
 }
 
-/** Whether a user, given as SQL such as a column, holds a permission on a project. */
-export function holdsOnProject(userId: SQL, projectId: string, permission: ProjectPermission): SQL {
+/** Whether a user, given as SQL such as a column, holds a permission on a project (an ID or SQL). */
+export function holdsOnProject(userId: SQL, projectId: string | SQL, permission: ProjectPermission): SQL {
   return sql`exists (select 1 from ${projectAccess(userId, projectId)} a where a.project_id = ${projectId} and a.permission = ${permission})`;
 }
 

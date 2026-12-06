@@ -1,5 +1,7 @@
-import { Building2, FolderKanban, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
+import { Bell, Building2, FolderKanban, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
+
+import { COUNTED } from "@/modules/notifications/notification-rules";
 
 import { AppearanceChoice } from "./appearance-choice";
 import { Avatar } from "./avatar";
@@ -27,9 +29,10 @@ const ICONS = {
 
 /**
  * The top bar on every signed-in screen (Phase 3, D7): the name mark, projects and SBUs (Phase 4) and
- * the person menu. Later phases add search, create and notifications here.
+ * notifications with their unread count (Phase 13 D16) and the person menu. Later phases add search
+ * and create here.
  */
-export function AppBar({ account }: { account: ShellAccount }) {
+export function AppBar({ account, unread }: { account: ShellAccount; unread: number }) {
   const admin = adminPlacesFor(account.permissions);
 
   return (
@@ -57,6 +60,23 @@ export function AppBar({ account }: { account: ShellAccount }) {
           </Link>
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Link
+            href="/notifications"
+            className="relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-hover"
+          >
+            <Bell aria-hidden size={18} />
+            <span className="sr-only">
+              Notifications{unread > 0 ? `, ${unread >= COUNTED ? "more than 99" : unread} unread` : ""}
+            </span>
+            {unread > 0 && (
+              <span
+                aria-hidden
+                className="absolute -top-0.5 -right-0.5 min-w-5 rounded-full bg-accent px-1 text-center text-xs leading-5 font-semibold text-on-accent"
+              >
+                {unread >= COUNTED ? "99+" : unread}
+              </span>
+            )}
+          </Link>
           <Menu
             label={`Your account, ${account.name}`}
             buttonClassName="flex min-h-9 min-w-9 items-center justify-center rounded-full p-0.5 hover:bg-hover"

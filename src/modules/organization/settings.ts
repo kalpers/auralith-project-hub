@@ -8,6 +8,7 @@ import { withTransaction } from "@/infrastructure/transactions/with-transaction"
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { requestEmail } from "@/modules/auth/account-events";
 import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
+import { isTimeZone } from "@/modules/notifications/notification-rules";
 import { requirePermission, type Actor } from "@/modules/permissions/authorize";
 
 import { countPeopleWithoutTwoStep } from "./users";
@@ -20,6 +21,7 @@ export async function getSettings(database: Database, actor: Actor | null) {
         name: organizations.name,
         requireTwoStep: organizations.requireTwoStep,
         maxUploadMegabytes: organizations.maxUploadMegabytes,
+        timeZone: organizations.timeZone,
         version: organizations.version,
       })
       .from(organizations)
@@ -40,6 +42,8 @@ export async function updateSettings(
     requireTwoStep: boolean;
     /** The largest upload, 1 to 500 MB (10.2, Phase 11 D7). Left out, unchanged. */
     maxUploadMegabytes?: number;
+    /** An IANA time zone for due date reminders (Phase 13 C2, D25). Left out, unchanged. */
+    timeZone?: string;
     expectedVersion: number;
   },
 ): Promise<void> {
@@ -50,6 +54,8 @@ export async function updateSettings(
   ) {
     throw new AppError("validation_failed");
   }
+  const timeZone = input.timeZone;
+  if (timeZone !== undefined && !isTimeZone(timeZone)) throw new AppError("validation_failed");
   await withTransaction(database, async (tx) => {
     const user = await requirePermission(tx, actor, "organization.manage-settings");
     const [current] = await tx
@@ -67,8 +73,19 @@ export async function updateSettings(
         name: input.name,
         requireTwoStep: input.requireTwoStep,
         ...(megabytes !== undefined && { maxUploadMegabytes: megabytes }),
+        ...(timeZone !== undefined && { timeZone }),
       },
     );
+    if (timeZone !== undefined && timeZone !== current.timeZone) {
+      await writeAuditEvent(tx, {
+        organizationId: user.organizationId,
+        event: "organization.time-zone-changed",
+        actor: { type: "user", userId: user.id },
+        target: { type: "organization", id: user.organizationId },
+        details: { from: current.timeZone, to: timeZone },
+        requestId: actor!.requestId,
+      });
+    }
     if (megabytes !== undefined && megabytes !== current.maxUploadMegabytes) {
       await writeAuditEvent(tx, {
         organizationId: user.organizationId,

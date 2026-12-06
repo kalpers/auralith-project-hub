@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 
 import { sendTestEmailAction, updateSettingsAction } from "@/app/admin/actions";
 import { ActionForm } from "@/components/action-form";
-import { Checkbox, Field, Notice, Section } from "@/components/fields";
+import { Checkbox, Field, Notice, Section, Select } from "@/components/fields";
 import { Page } from "@/components/signed-in-page";
 import { isEmailEnabled, isScanningEnabled } from "@/config/runtime";
 import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
+import { timeZones } from "@/modules/notifications/notification-rules";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadSettingsPage } from "@/http/page-data";
 
@@ -41,6 +42,16 @@ export default async function SettingsPage() {
           defaultValue={settings.maxUploadMegabytes}
           hint={`From ${MIN_UPLOAD_MEGABYTES} to ${MAX_UPLOAD_MEGABYTES} MB.`}
         />
+        <Select label="Time zone" name="timeZone" defaultValue={settings.timeZone} aria-describedby="time-zone-hint">
+          {timeZones().map((zone) => (
+            <option key={zone} value={zone}>
+              {zone.replaceAll("_", " ")}
+            </option>
+          ))}
+        </Select>
+        <p id="time-zone-hint" className="text-sm text-muted">
+          Due date reminders go out from 08:00 the day before, in this time zone.
+        </p>
       </ActionForm>
       <Section title="Files">
         {isScanningEnabled() ? (

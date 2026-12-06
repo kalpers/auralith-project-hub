@@ -41,6 +41,10 @@ import {
   listProjectItems,
 } from "@/modules/work-items/work-items";
 
+import { countUnread, listNotifications } from "@/modules/notifications/notifications";
+import { getMyPreferences } from "@/modules/notifications/preferences";
+import { getItemWatch } from "@/modules/notifications/watching";
+
 import { loadForPage } from "./current-actor";
 
 export const loadUsersPage = (actor: Actor) => loadForPage(() => listUsers(getDatabase(), actor));
@@ -199,6 +203,8 @@ export const loadItemPage = (
         order: options.order,
       }),
       workLogs: await listWorkLogs(getDatabase(), actor, item.id),
+      // Watching (11.1, Phase 13 D1, D4).
+      watch: await getItemWatch(getDatabase(), actor, item.id),
       restriction: item.permissions.includes("items.edit")
         ? await getItemRestriction(getDatabase(), actor, item.id)
         : null,
@@ -270,3 +276,20 @@ export const loadTimelinePage = (actor: Actor, key: string, view: TimelineView) 
 /** A backlog, with its quick filters, text and row count from the address (Phase 8 D12). */
 export const loadBacklogPage = (actor: Actor, key: string, view: BacklogView) =>
   loadForPage(() => getBacklog(getDatabase(), actor, { projectKey: key, view }));
+
+/** The unread count on the bell (Phase 13 D16, D17), counted on each screen load. */
+export const loadUnreadCount = (actor: Actor) => loadForPage(() => countUnread(getDatabase(), actor));
+
+export const loadNotificationsPage = (actor: Actor, unreadOnly: boolean, before: string | undefined) =>
+  loadForPage(() =>
+    listNotifications(getDatabase(), actor, {
+      unreadOnly,
+      before: before && z.uuid().safeParse(before).success ? before : undefined,
+    }),
+  );
+
+export const loadNotificationChoicesPage = (actor: Actor) =>
+  loadForPage(() => getMyPreferences(getDatabase(), actor));
+
+export const loadItemWatch = (actor: Actor, itemId: string) =>
+  loadForPage(() => getItemWatch(getDatabase(), actor, itemId));

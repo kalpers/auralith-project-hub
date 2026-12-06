@@ -118,7 +118,8 @@ const moveStatuses: JobKind<Input, Cursor, Result> = {
           updatedAt: sql`now()`,
         })
         .where(eq(workItems.id, item.id));
-      await writeHistory(tx, item, actorUserId, entries);
+      // A published workflow moved it, not a person: nobody is told (Phase 13 C5).
+      await writeHistory(tx, item, actorUserId, entries, false);
       await announceItemChange(tx, {
         projectId: item.projectId,
         itemId: item.id,

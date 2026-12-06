@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { isEmailEnabled } from "@/config/runtime";
 import { getDatabase } from "@/db";
 import type { ActionState } from "@/http/action-state";
 import { runAction, runCall, text } from "@/http/run-action";
@@ -298,7 +297,6 @@ export async function removeRestrictionAsAdminAction(_previous: ActionState, for
     await removeRestrictionAsAdmin(getDatabase(), actor, {
       projectId: id(form, "projectId"),
       itemId: id(form, "itemId"),
-      emailEnabled: isEmailEnabled(),
     });
     refresh();
     return { message: "Restriction removed. The reporter has been told." };
@@ -312,7 +310,6 @@ export async function requestAccessAction(_previous: ActionState, form: FormData
       await requestItemAccess(getDatabase(), actor, {
         key: text(form, "key").slice(0, 40),
         note: text(form, "note"),
-        emailEnabled: isEmailEnabled(),
       });
       return {
         message:

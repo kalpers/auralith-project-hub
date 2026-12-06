@@ -148,6 +148,20 @@
       "when": 1796509497912,
       "tag": "0020_work_logs_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796520718358,
+      "tag": "0021_notifications_watching",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796520724392,
+      "tag": "0022_watch_existing_items",
+      "breakpoints": true
     }
   ]
 }

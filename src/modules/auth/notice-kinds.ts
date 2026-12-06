@@ -1,4 +1,7 @@
-/** Kinds of account notice. Item access kinds move to notifications in Phase 13 (Phase 5 C5). */
+/**
+ * Kinds of account notice. From Phase 13 the item access kinds are notifications (D14) and are no
+ * longer made; rows made before stay until dismissed.
+ */
 export const NOTICE_KINDS = [
   "reset_link_created",
   "two_step_removed",

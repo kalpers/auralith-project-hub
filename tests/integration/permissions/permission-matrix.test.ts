@@ -155,6 +155,17 @@ const operations: Record<string, { level: Level; run: (actor: Actor | null) => P
         expectedVersion: 0,
       }),
   },
+  // Phase 13 (C2): the time zone, with the version no organization has, so nothing changes.
+  "updateSettings: time zone": {
+    level: "admin",
+    run: (actor) =>
+      settings.updateSettings(db(), actor, {
+        name: "Name",
+        requireTwoStep: false,
+        timeZone: "Europe/Berlin",
+        expectedVersion: 0,
+      }),
+  },
   sendTestEmail: { level: "admin", run: (actor) => settings.sendTestEmail(db(), actor, false) },
 };
 
@@ -217,7 +228,9 @@ it("covers every exported operation", () => {
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name),
   );
-  expect([...Object.keys(operations), ...ownChoiceOrDefault, ...notProtected].sort()).toEqual(
+  // A name with a space is a second case of an operation listed under its own name.
+  const named = Object.keys(operations).filter((name) => !name.includes(" "));
+  expect([...named, ...ownChoiceOrDefault, ...notProtected].sort()).toEqual(
     exported.sort(),
   );
 });

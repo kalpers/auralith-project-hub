@@ -15,7 +15,7 @@ import {
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
-import { createNotice } from "@/modules/auth/account-events";
+import { announceRestrictionRemoved } from "@/modules/notifications/notification-events";
 import type { Actor } from "@/modules/permissions/authorize";
 import { getItemPermissions, requireItemPermission } from "@/modules/permissions/item-access";
 import { holdsOnProject, inGroup, requireProjectPermission } from "@/modules/permissions/project-access";
@@ -294,7 +294,7 @@ export async function listRestrictedItems(database: Database, actor: Actor | nul
 export async function removeRestrictionAsAdmin(
   database: Database,
   actor: Actor | null,
-  input: { projectId: string; itemId: string; emailEnabled: boolean },
+  input: { projectId: string; itemId: string },
 ): Promise<void> {
   await withTransaction(database, async (tx) => {
     const { user, project } = await requireProjectPermission(
@@ -312,19 +312,15 @@ export async function removeRestrictionAsAdmin(
     if (!item) throw new AppError("not_found");
     const before = await writeRestriction(tx, item, user.id, null);
     if (!before) throw new AppError("not_found");
-    await writeHistory(tx, item, user.id, [{ field: "restriction", from: true, to: false }]);
+    // The reporter's own notice below covers this change; no second "changed" one (Phase 13 D14).
+    await writeHistory(tx, item, user.id, [{ field: "restriction", from: true, to: false }], false);
     await writeAuditEvent(tx, {
       ...about(actor!, project, item.id),
       event: "items.restriction-removed-by-admin",
       details: { reporterUserId: item.reporterUserId },
     });
-    const [person] = await tx
-      .select({ id: users.id, organizationId: users.organizationId, status: users.status })
-      .from(users)
-      .where(eq(users.id, item.reporterUserId));
-    if (person.status === "active" && person.id !== user.id) {
-      await createNotice(tx, person, "item_restriction_removed", input.emailEnabled);
-    }
+    // The reporter hears of it after commit (12.6, Phase 13 D14).
+    await announceRestrictionRemoved(tx, item, user.id);
     await announceItemChange(tx, {
       projectId: project.id,
       itemId: item.id,
