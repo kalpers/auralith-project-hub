@@ -11,6 +11,8 @@ import { getCurrentActor } from "./current-actor";
 const query = z.union([
   z.strictObject({ project: z.uuid() }),
   z.strictObject({ item: z.uuid() }),
+  // A person's own dashboards (Phase 16 D30).
+  z.strictObject({ user: z.literal("me") }),
 ]);
 
 /**
@@ -28,7 +30,11 @@ export async function liveResponse(request: Request): Promise<Response> {
     const topic = await openLiveTopic(
       getDatabase(),
       actor,
-      "project" in parsed.data ? { projectId: parsed.data.project } : { itemId: parsed.data.item },
+      "project" in parsed.data
+        ? { projectId: parsed.data.project }
+        : "item" in parsed.data
+          ? { itemId: parsed.data.item }
+          : { user: true },
     );
     const hub = getLiveHub(getDatabase(), getEnv().DATABASE_URL);
     await hub.start();

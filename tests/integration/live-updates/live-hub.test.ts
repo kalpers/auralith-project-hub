@@ -24,6 +24,7 @@ import { addItemLink } from "@/modules/work-items/links";
 import { setItemRestriction } from "@/modules/work-items/restrictions";
 import { updateItemField } from "@/modules/work-items/work-items";
 import { getBoard, getBoardSettings, saveBoardSettings } from "@/modules/boards/boards";
+import { addGadget, createDashboard } from "@/modules/dashboards/dashboards";
 import { setItemFieldValue } from "@/modules/fields/field-values";
 import { changeField, createField } from "@/modules/fields/fields";
 import { setBoardCardFields, setProjectTypeFields } from "@/modules/fields/project-fields";
@@ -589,5 +590,42 @@ describe("releases and components (Phase 15 D21)", () => {
     expect(bobHidden.messages.filter((m) => m.type === "item.changed")).toEqual([]);
     expect(bobList.messages).toEqual(expect.arrayContaining([{ type: "project.refresh" }, { type: "item.changed", itemId: item.itemId }]));
     expect(JSON.stringify(bobList.messages)).not.toContain(hidden.itemId);
+  });
+});
+
+describe("dashboards (Phase 16 D30)", () => {
+  it("tells only the owner's own user streams, after commit, with no content", async () => {
+    const carol = await person();
+    const dave = await person();
+    const own = listen(carol.actor, await openLiveTopic(db(), carol.actor, { user: true }));
+    const others = listen(dave.actor, await openLiveTopic(db(), dave.actor, { user: true }));
+    const project = listen(dave.actor, { kind: "project", projectId });
+    const dashboardId = await createDashboard(db(), carol.actor, { name: `Live ${randomUUID()}`, description: "", layout: 2 });
+    await eventually(() => own.messages.length > 0, "the dashboard event");
+    expect(own.messages).toEqual([{ type: "project.refresh" }]);
+    await addGadget(db(), carol.actor, {
+      dashboardId,
+      type: "text-note",
+      settings: { text: "Secret note words" },
+      expectedVersion: 1,
+    });
+    await eventually(() => own.messages.length > 1, "the gadget event");
+    await settle();
+    expect(JSON.stringify(own.messages)).not.toContain("Secret");
+    expect(others.messages).toEqual([]);
+    expect(project.messages).toEqual([]);
+
+    // A change that fails sends nothing.
+    const before = own.messages.length;
+    await expect(
+      addGadget(db(), carol.actor, { dashboardId, type: "text-note", settings: { text: "x" }, expectedVersion: 1 }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await settle();
+    expect(own.messages).toHaveLength(before);
+  });
+
+  it("opens a user stream only when signed in", async () => {
+    await expect(openLiveTopic(db(), null, { user: true })).rejects.toMatchObject({ code: "unauthenticated" });
+    expect(await openLiveTopic(db(), bob.actor, { user: true })).toEqual({ kind: "user", userId: bob.user.id });
   });
 });

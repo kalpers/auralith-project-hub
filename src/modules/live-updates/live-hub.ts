@@ -7,7 +7,7 @@ import type { Database } from "@/db";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { describeError, logger } from "@/infrastructure/logging/logger";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
-import type { Actor } from "@/modules/permissions/authorize";
+import { requireUser, type Actor } from "@/modules/permissions/authorize";
 import { itemAccess, requireItemPermission } from "@/modules/permissions/item-access";
 import { projectAccess, requireProjectPermission } from "@/modules/permissions/project-access";
 
@@ -16,8 +16,10 @@ import {
   ITEM_CHANNEL,
   itemEventSchema,
   projectEventSchema,
+  userEventSchema,
   type ItemEvent,
   type ProjectEvent,
+  type UserEvent,
 } from "./live-events";
 import {
   concerns,
@@ -27,6 +29,7 @@ import {
   RECHECK_MS,
   routeItemEvent,
   routeProjectEvent,
+  routeUserEvent,
   type LiveMessage,
   type Topic,
 } from "./live-rules";
@@ -49,9 +52,11 @@ export type LiveStream = {
 export async function openLiveTopic(
   database: Database,
   actor: Actor | null,
-  request: { projectId: string } | { itemId: string },
+  request: { projectId: string } | { itemId: string } | { user: true },
 ): Promise<Topic> {
   return withTransaction(database, async (tx) => {
+    // A person's own stream, for their dashboards (Phase 16 D30): an active account is enough.
+    if ("user" in request) return { kind: "user", userId: (await requireUser(tx, actor)).id };
     if ("projectId" in request) {
       const { project } = await requireProjectPermission(
         tx,
@@ -176,6 +181,8 @@ export class LiveHub {
       const parsed: unknown = JSON.parse(payload);
       const project = projectEventSchema.safeParse(parsed);
       if (project.success) return await this.onProjectEvent(project.data);
+      const user = userEventSchema.safeParse(parsed);
+      if (user.success) return this.onUserEvent(user.data);
       event = itemEventSchema.parse(parsed);
     } catch {
       return;
@@ -207,17 +214,28 @@ export class LiveHub {
     }
   }
 
+  /** Sends a person's own change to their own user streams only (Phase 16 D30). */
+  onUserEvent(event: UserEvent): void {
+    for (const [id, stream] of [...this.streams]) {
+      const delivery = routeUserEvent(stream.topic, stream.userId, event);
+      if (delivery) this.deliver(id, delivery.message, delivery.close);
+    }
+  }
+
   /**
    * Sends a project event to that project's streams whose readers can still view what they show: the
    * project for a list, the item for an item screen (Phase 6 D17).
    */
   async onProjectEvent(event: ProjectEvent): Promise<void> {
-    const targets = [...this.streams].filter(([, stream]) => stream.topic.projectId === event.projectId);
+    const targets = [...this.streams].filter(
+      ([, stream]) => stream.topic.kind !== "user" && stream.topic.projectId === event.projectId,
+    );
     if (targets.length === 0) return;
     const allowed = new Set<string>();
     try {
       for (const [id, stream] of targets) {
         const { topic } = stream;
+        if (topic.kind === "user") continue;
         const scope = topic.kind === "item" ? { itemId: topic.itemId } : { projectId: topic.projectId };
         const [row] = await this.database.execute<{ ok: boolean }>(sql`
           select exists (
@@ -272,7 +290,11 @@ export class LiveHub {
       await openLiveTopic(
         this.database,
         actor,
-        topic.kind === "project" ? { projectId: topic.projectId } : { itemId: topic.itemId },
+        topic.kind === "user"
+          ? { user: true }
+          : topic.kind === "project"
+            ? { projectId: topic.projectId }
+            : { itemId: topic.itemId },
       );
       return true;
     } catch (error) {

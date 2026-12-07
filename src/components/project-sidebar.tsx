@@ -3,6 +3,7 @@
 import {
   Blocks,
   CalendarRange,
+  ChartColumn,
   Columns3,
   GitBranch,
   LayoutDashboard,
@@ -84,6 +85,12 @@ export function ProjectSidebar({
       label: "Components",
       Icon: Blocks,
       current: pathname.startsWith(`${base}/components`),
+    },
+    {
+      href: `${base}/reports`,
+      label: "Reports",
+      Icon: ChartColumn,
+      current: pathname.startsWith(`${base}/reports`),
     },
     {
       href: `${base}/workflow`,

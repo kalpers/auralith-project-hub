@@ -16,13 +16,20 @@ type LiveState = "connecting" | "open" | "closed";
 export function LiveRefresh({
   topic,
   onItem,
+  minInterval = 0,
 }: {
-  topic: { project: string } | { item: string };
+  topic: { project: string } | { item: string } | { user: "me" };
   onItem?: (itemId: string) => Promise<boolean>;
+  /**
+   * Reads the screen again at most this often, in milliseconds. Reports wait 10 seconds between
+   * reads so a busy board doesn't rebuild them on every move (Phase 16 C3).
+   */
+  minInterval?: number;
 }) {
   const router = useRouter();
   const [state, setState] = useState<LiveState>("connecting");
-  const query = "project" in topic ? `project=${topic.project}` : `item=${topic.item}`;
+  const query =
+    "project" in topic ? `project=${topic.project}` : "item" in topic ? `item=${topic.item}` : "user=me";
   const itemHandler = useRef(onItem);
   useEffect(() => {
     itemHandler.current = onItem;
@@ -32,9 +39,14 @@ export function LiveRefresh({
     const source = new EventSource(`/api/live?${query}`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let opened = false;
+    let last = 0;
     const refresh = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => router.refresh(), 150);
+      const wait = Math.max(150, last + minInterval - Date.now());
+      timer = setTimeout(() => {
+        last = Date.now();
+        router.refresh();
+      }, wait);
     };
     source.onopen = () => {
       // A reconnect may have missed events.
@@ -75,7 +87,7 @@ export function LiveRefresh({
       clearTimeout(timer);
       source.close();
     };
-  }, [query, router]);
+  }, [query, router, minInterval]);
 
   return <span hidden data-testid="live" data-state={state} />;
 }

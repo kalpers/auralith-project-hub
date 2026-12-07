@@ -22,7 +22,8 @@ export type ListColumn = {
 /** A row as the search returns it. */
 export type ListRow = ResultRow;
 
-function Cell({ column, row, openHref }: { column: string; row: ListRow; openHref: string }) {
+/** One cell of a result row, also used by the dashboard list gadget (Phase 16 D19). */
+export function ResultCell({ column, row, openHref }: { column: string; row: ListRow; openHref: string }) {
   switch (column) {
     case "key":
       return (
@@ -201,7 +202,7 @@ export function ResultsList({
                 </td>
                 {columns.map((column) => (
                   <td key={column.id} className={`px-3 py-2 align-top ${column.id === "summary" ? "min-w-48" : ""}`}>
-                    <Cell column={column.id} row={row} openHref={hrefFor(row.key)} />
+                    <ResultCell column={column.id} row={row} openHref={hrefFor(row.key)} />
                   </td>
                 ))}
               </tr>

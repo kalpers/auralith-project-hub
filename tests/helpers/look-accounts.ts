@@ -3,6 +3,8 @@ import { closeDatabase, getDatabase } from "../../src/db";
 import {
   backgroundJobs,
   bulkEditItems,
+  dashboardGadgets,
+  dashboards,
   groupMemberships,
   groups,
   itemAccessRequests,
@@ -217,8 +219,25 @@ async function main() {
     .returning({ id: projectComponents.id });
   await database.insert(workItemVersions).values({ itemId: first.id, versionId: version.id, kind: "fix" });
   await database.insert(workItemComponents).values({ itemId: first.id, componentId: component.id });
+  // A dashboard with a gadget of most kinds (Phase 16).
+  const [dashboard] = await database
+    .insert(dashboards)
+    .values({ organizationId, ownerUserId: adminId, name: "Survey overview", description: "What the survey team watches", layout: 2 })
+    .returning({ id: dashboards.id });
+  const source = { kind: "project", projectId: project.id };
+  await database.insert(dashboardGadgets).values(
+    [
+      { type: "count-by-field" as const, settings: { source, field: "status", chart: "pie" } },
+      { type: "filter-results" as const, settings: { source, columns: ["key", "summary", "status"], rows: 5 } },
+      { type: "created-vs-resolved" as const, settings: { source, days: 30 } },
+      { type: "count-by-field" as const, settings: { source, field: "priority", chart: "bar" } },
+      { type: "activity" as const, settings: { source: { kind: "projects", projectIds: [project.id] } } },
+      { type: "text-note" as const, settings: { text: "Survey guide: https://example.com/survey" } },
+    ].map((gadget, index) => ({ organizationId, dashboardId: dashboard.id, column: index % 2, position: Math.floor(index / 2), ...gadget })),
+  );
   console.log(
     JSON.stringify({
+      dashboardId: dashboard.id,
       adminId,
       userId,
       sbuId: sbu.id,

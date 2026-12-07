@@ -1,9 +1,13 @@
-import type { ItemEvent, ProjectEvent } from "./live-events";
+import type { ItemEvent, ProjectEvent, UserEvent } from "./live-events";
 
-/** What a stream listens to: a project's list, or one item's screen (D17). */
+/**
+ * What a stream listens to: a project's list, one item's screen (D17), or a person's own
+ * dashboards (Phase 16 D30).
+ */
 export type Topic =
   | { kind: "project"; projectId: string }
-  | { kind: "item"; projectId: string; itemId: string };
+  | { kind: "item"; projectId: string; itemId: string }
+  | { kind: "user"; userId: string; projectId?: undefined };
 
 /** What a browser is told. IDs and a change type only (`README.md` 3). */
 export type LiveMessage =
@@ -15,7 +19,7 @@ export type Delivery = { message: LiveMessage; close: boolean } | null;
 
 /** Whether an item event concerns a stream at all, before anyone's access is checked. */
 export function concerns(topic: Topic, event: ItemEvent): boolean {
-  if (topic.projectId !== event.projectId) return false;
+  if (topic.kind === "user" || topic.projectId !== event.projectId) return false;
   return topic.kind === "project" || event.itemId === topic.itemId || event.parentId === topic.itemId;
 }
 
@@ -33,7 +37,7 @@ export function routeItemEvent(topic: Topic, event: ItemEvent, canView: boolean)
   if (topic.kind === "project") {
     return event.change === "restricted" ? { message: { type: "project.refresh" }, close: false } : null;
   }
-  if (event.itemId === topic.itemId) return { message: { type: "access.lost" }, close: true };
+  if (topic.kind === "item" && event.itemId === topic.itemId) return { message: { type: "access.lost" }, close: true };
   return null;
 }
 
@@ -42,7 +46,13 @@ export function routeItemEvent(topic: Topic, event: ItemEvent, canView: boolean)
  * that project whose reader can still view what the stream shows. Others are left to the recheck.
  */
 export function routeProjectEvent(topic: Topic, event: ProjectEvent, canView: boolean): Delivery {
-  if (topic.projectId !== event.projectId || !canView) return null;
+  if (topic.kind === "user" || topic.projectId !== event.projectId || !canView) return null;
+  return { message: { type: "project.refresh" }, close: false };
+}
+
+/** A person's own change reaches only their own user streams, as a content-free refresh (D30). */
+export function routeUserEvent(topic: Topic, streamUserId: string, event: UserEvent): Delivery {
+  if (topic.kind !== "user" || topic.userId !== event.userId || streamUserId !== event.userId) return null;
   return { message: { type: "project.refresh" }, close: false };
 }
 

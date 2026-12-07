@@ -4,6 +4,7 @@ export * from "./audit-events";
 export * from "./background-jobs";
 export * from "./boards";
 export * from "./comments";
+export * from "./dashboards";
 export * from "./fields";
 export * from "./files";
 export * from "./filters";

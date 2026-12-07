@@ -51,6 +51,8 @@ export const itemComments = pgTable(
   (table) => [
     index("item_comments_item_index").on(table.itemId, table.createdAt),
     index("item_comments_thread_index").on(table.threadId, table.createdAt),
+    // The activity gadget reads a project's recent comments (Phase 16 D28).
+    index("item_comments_project_index").on(table.projectId, table.createdAt),
     index("item_comments_author_index").on(table.authorUserId),
     check("item_comments_thread_check", sql`${table.threadId} <> ${table.id}`),
     check(

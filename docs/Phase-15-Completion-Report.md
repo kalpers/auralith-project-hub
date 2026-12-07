@@ -1,6 +1,6 @@
 # Phase 15 Completion Report
 
-**Status: ready for owner review. Not committed; the owner commits and pushes.**
+**Status: accepted by the owner on 2026-12-06 (`6b72104`, CI fix `bfe3cd8`, CI passed).**
 
 ## Summary
 
@@ -95,7 +95,7 @@ Reviewed and applied to the development and test databases. `phase-15-upgrade.te
 | Atlassian names, icons, colors or copy | None. Icons are Lucide's `Package` and `Blocks`; the wording is this product's own |
 | Rules in `CLAUDE.md` | No `process.env` outside `src/config/`, and no Drizzle in components. Actions only call modules |
 | Secrets | None in the changed and new files |
-| CI | First run failed `search.spec.ts`'s bulk edit notice (108 passed, 1 failed). See "CI fix" below. Not yet rerun after the fix |
+| CI | First run failed `search.spec.ts`'s bulk edit notice (108 passed, 1 failed). See "CI fix" below. **Passed after the fix**, as reported by the owner on 2026-12-06 |
 
 ### CI fix: the bulk edit notice race
 

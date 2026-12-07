@@ -6,6 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDatabase } from "@/db";
 import {
   backgroundJobs,
+  dashboardGadgets,
+  dashboards,
+  dashboardShares,
   itemAccessRequests,
   itemComments,
   itemWorkLogs,
@@ -47,6 +50,9 @@ import * as savedFiltersModule from "@/modules/filters/saved-filters";
 import * as itemSearchModule from "@/modules/search/item-search";
 import * as bulkEditModule from "@/workflows/bulk-edit";
 import * as releasesModule from "@/modules/releases/releases";
+import * as reportsModule from "@/modules/reports/reports";
+import * as dashboardsModule from "@/modules/dashboards/dashboards";
+import * as gadgetsModule from "@/modules/dashboards/gadgets";
 import * as releaseVersionModule from "@/workflows/release-version";
 import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
@@ -144,6 +150,9 @@ let bulkJobId: string;
 let versionId: string;
 let versionName: string;
 let componentId: string;
+let privateDashboardId: string;
+let privateGadgetId: string;
+let projectDashboardId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -214,6 +223,9 @@ const recipientOnly: Rule = { allowed: ["owning SBU member"], refusal: "not_foun
 const releaseManagers: Rule = administer;
 /** Phase 14: a saved filter is changed only by its owner, a bulk edit seen only by its requester. */
 const ownerOnly: Rule = recipientOnly;
+/** Phase 16: reports are browsing (D29); a dashboard is changed only by its owner, the setter (D15). */
+const dashboardOwner: Rule = ownerOnly;
+const anyRange = { projectKey: "", typeIds: [] as string[] };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
 
@@ -287,6 +299,15 @@ async function freshFilter(sharedWith: string[], query = ""): Promise<string> {
       .insert(savedFilterShares)
       .values(sharedWith.map((id) => ({ organizationId, filterId: row.id, projectId: id })));
   }
+  return row.id;
+}
+
+/** A fresh private dashboard of the setter's (Phase 16). */
+async function freshDashboard(): Promise<string> {
+  const [row] = await db()
+    .insert(dashboards)
+    .values({ organizationId, ownerUserId: setterId, name: `Matrix ${randomUUID()}` })
+    .returning({ id: dashboards.id });
   return row.id;
 }
 
@@ -901,12 +922,106 @@ const operations: Record<string, Operation> = {
     rule: administer,
     run: (actor) => releasesModule.deleteComponent(db(), actor, { componentId, expectedVersion: -1 }),
   },
+  // Phase 16: reports read like browsing (D29); dashboards are their owner's unless shared (D15).
+  listReports: { rule: browse, run: (actor) => reportsModule.listReports(db(), actor, { projectKey }) },
+  getBurndown: {
+    rule: browse,
+    run: (actor) => reportsModule.getBurndown(db(), actor, { projectKey, sprintId: activeSprintId, unit: "count" }),
+  },
+  getVelocity: { rule: browse, run: (actor) => reportsModule.getVelocity(db(), actor, { projectKey, unit: "count" }) },
+  getSprintReport: {
+    rule: browse,
+    run: (actor) => reportsModule.getSprintReport(db(), actor, { projectKey, sprintId: activeSprintId, unit: "estimate" }),
+  },
+  getCumulativeFlow: { rule: browse, run: (actor) => reportsModule.getCumulativeFlow(db(), actor, { ...anyRange, projectKey }) },
+  getCreatedVsResolved: {
+    rule: browse,
+    run: (actor) => reportsModule.getCreatedVsResolved(db(), actor, { ...anyRange, projectKey, cumulative: false }),
+  },
+  getControlChart: { rule: browse, run: (actor) => reportsModule.getControlChart(db(), actor, { ...anyRange, projectKey }) },
+  listDashboards: { rule: everyone, run: (actor) => dashboardsModule.listDashboards(db(), actor) },
+  getDashboard: { rule: dashboardOwner, run: (actor) => dashboardsModule.getDashboard(db(), actor, privateDashboardId) },
+  "getDashboard shared with the project": {
+    rule: browse,
+    run: (actor) => dashboardsModule.getDashboard(db(), actor, projectDashboardId),
+  },
+  createDashboard: {
+    rule: everyone,
+    run: (actor) => dashboardsModule.createDashboard(db(), actor, { name: "", description: "", layout: 2 }),
+  },
+  updateDashboard: {
+    rule: dashboardOwner,
+    run: (actor) =>
+      dashboardsModule.updateDashboard(db(), actor, {
+        dashboardId: privateDashboardId,
+        name: "X",
+        description: "",
+        layout: 2,
+        expectedVersion: -1,
+      }),
+  },
+  deleteDashboard: {
+    rule: dashboardOwner,
+    // A fresh one each time, so an allowed delete leaves the others alone.
+    run: async (actor) => dashboardsModule.deleteDashboard(db(), actor, { dashboardId: await freshDashboard() }),
+  },
+  copyDashboard: {
+    rule: dashboardOwner,
+    run: (actor) => dashboardsModule.copyDashboard(db(), actor, { dashboardId: privateDashboardId, name: "" }),
+  },
+  "copyDashboard shared with the project": {
+    rule: browse,
+    run: (actor) => dashboardsModule.copyDashboard(db(), actor, { dashboardId: projectDashboardId, name: "" }),
+  },
+  setDashboardShares: {
+    rule: dashboardOwner,
+    run: (actor) =>
+      dashboardsModule.setDashboardShares(db(), actor, {
+        dashboardId: privateDashboardId,
+        groupIds: [],
+        sbuIds: [],
+        projectIds: [],
+        expectedVersion: -1,
+      }),
+  },
+  addGadget: {
+    rule: dashboardOwner,
+    run: (actor) =>
+      dashboardsModule.addGadget(db(), actor, {
+        dashboardId: privateDashboardId,
+        type: "assigned-to-me",
+        settings: {},
+        expectedVersion: -1,
+      }),
+  },
+  updateGadget: {
+    rule: dashboardOwner,
+    run: (actor) =>
+      dashboardsModule.updateGadget(db(), actor, { gadgetId: privateGadgetId, settings: {}, expectedVersion: -1 }),
+  },
+  removeGadget: {
+    rule: dashboardOwner,
+    run: (actor) => dashboardsModule.removeGadget(db(), actor, { gadgetId: privateGadgetId, expectedVersion: -1 }),
+  },
+  moveGadgetTo: {
+    rule: dashboardOwner,
+    run: (actor) =>
+      dashboardsModule.moveGadgetTo(db(), actor, { gadgetId: privateGadgetId, column: 0, index: 0, expectedVersion: -1 }),
+  },
+  viewDashboard: { rule: dashboardOwner, run: (actor) => gadgetsModule.viewDashboard(db(), actor, privateDashboardId) },
+  "viewDashboard shared with the project": {
+    rule: browse,
+    run: (actor) => gadgetsModule.viewDashboard(db(), actor, projectDashboardId),
+  },
+  getGadgetOptions: { rule: everyone, run: (actor) => gadgetsModule.getGadgetOptions(db(), actor) },
 };
 
 /** The live stream (D17) is an operation too. */
 const liveOperations: Record<string, Operation> = {
   "live: project": { rule: browse, run: (actor) => openLiveTopic(db(), actor, { projectId }) },
   "live: item": { rule: browse, run: (actor) => openLiveTopic(db(), actor, { itemId }) },
+  // Phase 16 D30: a person's own dashboard changes.
+  "live: user": { rule: everyone, run: (actor) => openLiveTopic(db(), actor, { user: true }) },
 };
 
 /** The same reads and changes on a restricted item: only people in it may, everyone else sees nothing. */
@@ -1254,6 +1369,31 @@ beforeAll(async () => {
     await itemsModule.updateItemField(db(), owningMember.actor, { itemId: id, field: "components", shown: [], value: [componentId] });
   }
   privateFilterId = await freshFilter([]);
+  // Phase 16: the setter's private dashboard with one gadget, and one shared with the project whose
+  // gadget lists the project's items.
+  privateDashboardId = (
+    await db().insert(dashboards).values({ organizationId, ownerUserId: setterId, name: "Matrix private" }).returning()
+  )[0].id;
+  privateGadgetId = (
+    await db()
+      .insert(dashboardGadgets)
+      .values({ organizationId, dashboardId: privateDashboardId, type: "assigned-to-me", column: 0, position: 0, settings: {} })
+      .returning()
+  )[0].id;
+  projectDashboardId = (
+    await db().insert(dashboards).values({ organizationId, ownerUserId: setterId, name: "Matrix shared" }).returning()
+  )[0].id;
+  await db().insert(dashboardShares).values({ organizationId, dashboardId: projectDashboardId, projectId });
+  await db()
+    .insert(dashboardGadgets)
+    .values({
+      organizationId,
+      dashboardId: projectDashboardId,
+      type: "filter-results",
+      column: 0,
+      position: 0,
+      settings: { source: { kind: "project", projectId }, columns: ["key"], rows: 20 },
+    });
   await db().insert(projectQuickFilters).values({ projectId, filterId: sharedFilterId, position: 0 });
   bulkJobId = (
     await db()
@@ -1378,6 +1518,16 @@ const notProtected = [
   "ReleaseRefusedError",
   "requireVersion",
   "runningMove",
+  // Phase 16: a report's own loaders, run after its check, and the lists of report kinds.
+  "REPORT_KINDS",
+  "SPRINT_REPORTS",
+  "organizationTimeZone",
+  "loadReportItems",
+  "loadChanges",
+  "loadStatusCategories",
+  "loadHistories",
+  "sprintBurndown",
+  "createdResolvedOf",
 ];
 
 it("covers every exported operation", () => {
@@ -1411,6 +1561,9 @@ it("covers every exported operation", () => {
     bulkEditModule,
     releasesModule,
     releaseVersionModule,
+    reportsModule,
+    dashboardsModule,
+    gadgetsModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1791,5 +1944,48 @@ describe("Phase 15 release reads", () => {
     expect(await outcome(() => releasesModule.getVersion(db(), actors["owning SBU member"], { projectKey, versionId: randomUUID() }))).toBe(
       "not_found",
     );
+  });
+});
+
+/**
+ * Phase 16's read paths: every report and a dashboard's gadgets count only the items each reader can
+ * view (14.4). The active sprint holds the open item, the restricted one and the request item.
+ */
+describe("Phase 16 report reads", () => {
+  it.each(BROWSERS)("show %s only items they can view", async (person) => {
+    const actor = actors[person];
+    const sprintItems = [itemId, restrictedId, restrictedRequestItem];
+    const visible: string[] = [];
+    for (const id of sprintItems) {
+      if ((await outcome(() => itemsModule.getItem(db(), actor, { id }))) === "allowed") visible.push(id);
+    }
+    expect(visible.includes(restrictedId)).toBe(IN_RESTRICTION.includes(person));
+
+    const burndown = await reportsModule.getBurndown(db(), actor, { projectKey, sprintId: activeSprintId, unit: "count" });
+    expect(burndown.report?.start.scope).toBe(visible.length);
+    const report = await reportsModule.getSprintReport(db(), actor, { projectKey, sprintId: activeSprintId, unit: "count" });
+    const listed = [...report.report!.completed, ...report.report!.notCompleted, ...report.report!.removed].map((row) => row.itemId);
+    expect(listed.sort()).toEqual([...visible].sort());
+
+    const listedItems = await itemsModule.listProjectItems(db(), actor, { projectKey, sort: "key", descending: false, page: 1 });
+    const flow = await reportsModule.getCumulativeFlow(db(), actor, { ...anyRange, projectKey });
+    const today = flow.points.at(-1)!;
+    expect(Object.values(today.counts).reduce((sum, n) => sum + n, 0)).toBe(listedItems.total);
+    const created = await reportsModule.getCreatedVsResolved(db(), actor, { ...anyRange, projectKey, cumulative: true });
+    expect(created.rows.at(-1)!.created).toBe(listedItems.total);
+    const chart = await reportsModule.getControlChart(db(), actor, { ...anyRange, projectKey });
+    expect(chart.points.some((point) => point.itemId === restrictedId)).toBe(false);
+
+    const dashboard = await gadgetsModule.viewDashboard(db(), actor, projectDashboardId);
+    const [view] = dashboard.views;
+    if (view.type !== "filter-results" || view.state !== "ok") throw new Error("the gadget didn't run");
+    expect(view.data.total).toBe(listedItems.total);
+    expect(view.data.rows.some((row) => row.id === restrictedId)).toBe(IN_RESTRICTION.includes(person));
+  });
+
+  it("gives a hidden dashboard the same answer as a missing one", async () => {
+    const hidden = await outcome(() => dashboardsModule.getDashboard(db(), actors["direct viewer"], privateDashboardId));
+    expect(hidden).toBe("not_found");
+    expect(await outcome(() => dashboardsModule.getDashboard(db(), actors["direct viewer"], randomUUID()))).toBe(hidden);
   });
 });

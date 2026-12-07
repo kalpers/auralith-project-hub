@@ -27,6 +27,7 @@ let ids: {
   bulkJobId: string;
   itemId: string;
   versionId: string;
+  dashboardId: string;
 };
 
 async function signIn(browser: Browser, email: string) {
@@ -53,6 +54,8 @@ function screens(): Record<string, string> {
     "/admin/users/[userId]": `/admin/users/${ids.userId}`,
     "/bulk/[id]": `/bulk/${ids.bulkJobId}`,
     "/bulk/new": `/bulk/new?ids=${ids.itemId}`,
+    "/dashboards": "/dashboards",
+    "/dashboards/[id]": `/dashboards/${ids.dashboardId}`,
     "/filters": "/filters",
     "/filters/[id]": `/filters/${ids.filterId}`,
     "/groups/[groupId]": `/groups/${ids.groupId}`,
@@ -68,6 +71,8 @@ function screens(): Record<string, string> {
     "/projects/[key]/components": `/projects/${ids.projectKey}/components`,
     "/projects/[key]/releases": `/projects/${ids.projectKey}/releases`,
     "/projects/[key]/releases/[versionId]": `/projects/${ids.projectKey}/releases/${ids.versionId}`,
+    "/projects/[key]/reports": `/projects/${ids.projectKey}/reports`,
+    "/projects/[key]/reports/[report]": `/projects/${ids.projectKey}/reports/cumulative-flow`,
     "/projects/[key]/settings": `/projects/${ids.projectKey}/settings`,
     "/projects/[key]/settings/board": `/projects/${ids.projectKey}/settings/board`,
     "/projects/[key]/settings/fields": `/projects/${ids.projectKey}/settings/fields`,
@@ -310,6 +315,11 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     `/projects/${ids.projectKey}/releases`,
     `/projects/${ids.projectKey}/releases/${ids.versionId}`,
     `/projects/${ids.projectKey}/components`,
+    `/projects/${ids.projectKey}/reports`,
+    `/projects/${ids.projectKey}/reports/created-resolved`,
+    "/dashboards",
+    `/dashboards/${ids.dashboardId}`,
+    `/dashboards/${ids.dashboardId}?edit=1`,
     "/admin/item-types",
     "/admin/fields",
     `/search?q=${encodeURIComponent(`project = ${ids.projectKey}`)}`,

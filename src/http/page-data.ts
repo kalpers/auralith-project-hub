@@ -53,6 +53,19 @@ import {
 import { filterOptions, searchItems, type SearchInput } from "@/modules/search/item-search";
 import { getBulkEdit, getBulkEditOptions } from "@/workflows/bulk-edit";
 import { getVersion, listComponents, listVersions } from "@/modules/releases/releases";
+import type { ReportUnit } from "@/modules/reports/report-rules";
+import {
+  getBurndown,
+  getControlChart,
+  getCreatedVsResolved,
+  getCumulativeFlow,
+  getSprintReport,
+  getVelocity,
+  listReports,
+  type ReportKind,
+} from "@/modules/reports/reports";
+import { listDashboards } from "@/modules/dashboards/dashboards";
+import { getGadgetOptions, viewDashboard } from "@/modules/dashboards/gadgets";
 
 import { loadForPage } from "./current-actor";
 
@@ -353,3 +366,53 @@ export const loadVersionPage = (actor: Actor, key: string, versionId: string, pa
 /** A project's components (D18). */
 export const loadComponentsPage = (actor: Actor, key: string) =>
   loadForPage(() => listComponents(getDatabase(), actor, { projectKey: key }));
+
+/** A project's reports (Phase 16 D5). */
+export const loadReportsPage = (actor: Actor, key: string) =>
+  loadForPage(() => listReports(getDatabase(), actor, { projectKey: key }));
+
+export type ReportChoices = {
+  sprintId?: string;
+  unit: ReportUnit;
+  from: string;
+  to: string;
+  typeIds: string[];
+  cumulative: boolean;
+};
+
+/** One report with the choices from its address (D7 to D12). An unknown report is not found. */
+export const loadReportPage = (actor: Actor, key: string, kind: string, choices: ReportChoices) =>
+  loadForPage(async () => {
+    const database = getDatabase();
+    const input = { projectKey: key, ...choices };
+    switch (kind as ReportKind) {
+      case "burndown":
+        return { kind: "burndown" as const, data: await getBurndown(database, actor, input) };
+      case "velocity":
+        return { kind: "velocity" as const, data: await getVelocity(database, actor, input) };
+      case "sprint":
+        return { kind: "sprint" as const, data: await getSprintReport(database, actor, input) };
+      case "cumulative-flow":
+        return { kind: "cumulative-flow" as const, data: await getCumulativeFlow(database, actor, input) };
+      case "created-resolved":
+        return { kind: "created-resolved" as const, data: await getCreatedVsResolved(database, actor, input) };
+      case "control-chart":
+        return { kind: "control-chart" as const, data: await getControlChart(database, actor, input) };
+      default:
+        throw new AppError("not_found");
+    }
+  });
+
+/** Dashboards: mine and shared with me (Phase 16 D16). */
+export const loadDashboardsPage = (actor: Actor) => loadForPage(() => listDashboards(getDatabase(), actor));
+
+/** A dashboard with what each gadget shows the reader, and the owner's editing choices (D16, D17). */
+export const loadDashboardPage = (actor: Actor, dashboardId: string, activity?: { gadgetId: string; limit: number }) =>
+  loadForPage(async () => {
+    const dashboard = await viewDashboard(getDatabase(), actor, dashboardId, { activity });
+    return {
+      dashboard,
+      options: dashboard.mine ? await getGadgetOptions(getDatabase(), actor) : null,
+      targets: dashboard.mine ? await shareTargets(getDatabase(), actor) : null,
+    };
+  });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { contrast } from "@/infrastructure/color/contrast";
+import { separation, VISIONS } from "@/infrastructure/color/separation";
 
 import { readTokens, SURFACES, token, TOKENS } from "../../tests/helpers/theme-tokens";
 
@@ -9,6 +10,13 @@ const TEXT = 4.5;
 const NON_TEXT = 3;
 const STATES = ["success", "warning", "danger", "info"];
 const PROJECT_COLORS = ["teal", "green", "olive", "ochre", "rust", "rose", "plum", "slate"];
+const CHART_SERIES = Array.from({ length: 8 }, (_, index) => `color-chart-${index + 1}`);
+/**
+ * Neighboring chart colors stay apart for every kind of color vision (Phase 16 D2), in OKLab times
+ * 100: 8 for each kind of color blindness and 15 for full color vision.
+ */
+const CVD_MINIMUM = 8;
+const NORMAL_MINIMUM = 15;
 
 type Pair = [foreground: string, background: string, minimum: number];
 
@@ -38,11 +46,13 @@ const pairs: Pair[] = [
     ["color-on-project", `color-project-${color}`, TEXT],
     ...SURFACES.map((surface): Pair => [`color-project-${color}`, surface, NON_TEXT]),
   ]),
+  // Chart marks against every surface they are drawn on (Phase 16 D2).
+  ...CHART_SERIES.flatMap((series) => SURFACES.map((surface): Pair => [series, surface, NON_TEXT])),
 ];
 
 describe("theme tokens", () => {
   it("are all read from globals.css", () => {
-    expect(TOKENS.size).toBe(31);
+    expect(TOKENS.size).toBe(39);
   });
 
   for (const mode of ["light", "dark"] as const) {
@@ -51,6 +61,21 @@ describe("theme tokens", () => {
       expect(ratio).toBeGreaterThanOrEqual(minimum);
     });
   }
+
+  for (const mode of ["light", "dark"] as const) {
+    const neighbors = CHART_SERIES.slice(1).map((series, index) => [CHART_SERIES[index], series] as const);
+    it.each(VISIONS.flatMap((vision) => neighbors.map(([a, b]) => [a, b, vision] as const)))(
+      `${mode}: %s and %s stay apart for %s vision`,
+      (a, b, vision) => {
+        const distance = separation(token(a)[mode], token(b)[mode], vision);
+        expect(distance).toBeGreaterThanOrEqual(vision === "normal" ? NORMAL_MINIMUM : CVD_MINIMUM);
+      },
+    );
+  }
+
+  it("catch chart colors too close together", () => {
+    expect(separation("#c4560f", "#d1393a", "deutan")).toBeLessThan(CVD_MINIMUM);
+  });
 
   it("catch a token below the minimum", () => {
     const broken = readTokens(

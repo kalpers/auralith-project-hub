@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ItemEvent } from "./live-events";
-import { concerns, formatEvent, routeItemEvent, routeProjectEvent, type Topic } from "./live-rules";
+import { concerns, formatEvent, routeItemEvent, routeProjectEvent, routeUserEvent, type Topic } from "./live-rules";
 
 const project = "00000000-0000-4000-8000-000000000001";
 const other = "00000000-0000-4000-8000-000000000002";
@@ -98,5 +98,24 @@ describe("project events (Phase 6 D17)", () => {
     expect(routeProjectEvent(list, { ...workflow, projectId: other }, true)).toBeNull();
     expect(routeProjectEvent(list, workflow, false)).toBeNull();
     expect(routeProjectEvent(screen, workflow, false)).toBeNull();
+  });
+});
+
+describe("user events (Phase 16 D30)", () => {
+  const me = "00000000-0000-4000-8000-0000000000a1";
+  const someone = "00000000-0000-4000-8000-0000000000a2";
+  const mine: Topic = { kind: "user", userId: me };
+  const change = { userId: me, change: "dashboards" as const };
+
+  it("tells only the person's own user streams to refresh, with no content", () => {
+    expect(routeUserEvent(mine, me, change)).toEqual({ message: { type: "project.refresh" }, close: false });
+  });
+
+  it("sends nothing to someone else's streams or to project and item streams", () => {
+    expect(routeUserEvent({ kind: "user", userId: someone }, someone, change)).toBeNull();
+    expect(routeUserEvent(mine, someone, change)).toBeNull();
+    expect(routeUserEvent({ kind: "project", projectId: someone }, me, change)).toBeNull();
+    expect(routeProjectEvent(mine, { projectId: project, change: "workflow" }, true)).toBeNull();
+    expect(concerns(mine, { projectId: project, itemId: item, parentId: null, change: "updated" })).toBe(false);
   });
 });

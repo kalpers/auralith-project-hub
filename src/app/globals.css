@@ -47,6 +47,19 @@
   --color-project-plum: light-dark(#6c3a8a, #c9a3e6);
   --color-project-slate: light-dark(#48535e, #aab6c2);
 
+  /*
+   * Chart series (Phase 16 D2), always taken in this order. Each mode's set is checked for 3:1 on
+   * every surface and for colorblind separation between neighbors (theme.test.ts).
+   */
+  --color-chart-1: light-dark(#1f6fd1, #4f93ec);
+  --color-chart-2: light-dark(#c4560f, #e0783a);
+  --color-chart-3: light-dark(#00826b, #1fae90);
+  --color-chart-4: light-dark(#a87200, #bf9020);
+  --color-chart-5: light-dark(#c2417a, #e2659d);
+  --color-chart-6: light-dark(#2f8a1f, #4aa838);
+  --color-chart-7: light-dark(#6a4ce2, #9581ea);
+  --color-chart-8: light-dark(#d1393a, #ec5f5f);
+
   /* System fonts only; nothing is downloaded (D4). */
   --font-sans:
     system-ui, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", "Helvetica Neue",

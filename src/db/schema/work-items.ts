@@ -346,6 +346,8 @@ export const workItemHistory = pgTable(
   },
   (table) => [
     index("work_item_history_item_index").on(table.itemId, table.occurredAt),
+    // Reports and the activity gadget read a project's changes over a range (Phase 16 D28).
+    index("work_item_history_project_index").on(table.projectId, table.field, table.occurredAt),
     check("work_item_history_field_check", sql`${table.field} in (${list(HISTORY_FIELDS)})`),
   ],
 );

@@ -3,6 +3,7 @@ import { and, asc, count, countDistinct, eq, isNotNull, isNull, ne, sql } from "
 import type { Database } from "@/db";
 import {
   accountNotices,
+  dashboards,
   groupMemberships,
   itemWatches,
   notificationPreferences,
@@ -414,6 +415,8 @@ export async function anonymizeUser(
     await tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, user.id));
     // Their saved filters go too, with their shares and quick filters (Phase 14 D21).
     await tx.delete(savedFilters).where(eq(savedFilters.ownerUserId, user.id));
+    // And their dashboards, with their shares and gadgets (Phase 16 D15).
+    await tx.delete(dashboards).where(eq(dashboards.ownerUserId, user.id));
     await audit(tx, actor!, user, "users.anonymized");
   });
 }

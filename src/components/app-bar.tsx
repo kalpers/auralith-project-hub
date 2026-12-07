@@ -1,4 +1,4 @@
-import { Bell, Building2, FolderKanban, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
+import { Bell, Building2, FolderKanban, Gauge, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { COUNTED } from "@/modules/notifications/notification-rules";
@@ -30,7 +30,7 @@ const ICONS = {
 
 /**
  * The top bar on every signed-in screen (Phase 3, D7): the name mark, projects and SBUs (Phase 4) and
- * notifications with their unread count (Phase 13 D16), quick find (Phase 14 D24) and the person
+ * dashboards (Phase 16 D16), notifications with their unread count (Phase 13 D16), quick find (Phase 14 D24) and the person
  * menu.
  */
 export function AppBar({ account, unread }: { account: ShellAccount; unread: number }) {
@@ -58,6 +58,13 @@ export function AppBar({ account, unread }: { account: ShellAccount; unread: num
           >
             <Building2 aria-hidden size={16} />
             <span className="sr-only sm:not-sr-only">SBUs</span>
+          </Link>
+          <Link
+            href="/dashboards"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium hover:bg-hover"
+          >
+            <Gauge aria-hidden size={16} />
+            <span className="sr-only sm:not-sr-only">Dashboards</span>
           </Link>
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2">

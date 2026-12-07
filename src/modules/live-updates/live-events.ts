@@ -33,6 +33,14 @@ export const projectEventSchema = z.strictObject({
 });
 export type ProjectEvent = z.infer<typeof projectEventSchema>;
 
+/** A change to one person's own things that their other open tabs show: their dashboards (Phase 16 D30). */
+export const USER_CHANGES = ["dashboards"] as const;
+export const userEventSchema = z.strictObject({
+  userId: z.uuid(),
+  change: z.enum(USER_CHANGES),
+});
+export type UserEvent = z.infer<typeof userEventSchema>;
+
 /**
  * Tells open streams an item changed. Called inside the command's transaction: PostgreSQL delivers
  * the notice only when it commits, and never for a rollback (`README.md` 7.4). IDs only.
@@ -46,4 +54,9 @@ export async function announceProjectChange(tx: Transaction, event: ProjectEvent
   await tx.execute(
     sql`select pg_notify(${ITEM_CHANNEL}, ${JSON.stringify(projectEventSchema.parse(event))})`,
   );
+}
+
+/** Tells a person's own open streams their things changed, after commit. IDs only. */
+export async function announceUserChange(tx: Transaction, event: UserEvent): Promise<void> {
+  await tx.execute(sql`select pg_notify(${ITEM_CHANNEL}, ${JSON.stringify(userEventSchema.parse(event))})`);
 }
