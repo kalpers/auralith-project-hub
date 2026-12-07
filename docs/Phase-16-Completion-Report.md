@@ -1,6 +1,6 @@
 # Phase 16 Completion Report
 
-**Status: implemented, awaiting owner review.**
+**Status: accepted by the owner on 2026-12-06 (`2595359`, CI passed).**
 
 ## Summary
 
@@ -93,18 +93,18 @@ Reviewed and applied to the development and test databases. `phase-16-upgrade.te
 | Licenses | Unchanged: no packages added or updated (D33) |
 | `npm run test:unit` | **856 passed** (40 files) |
 | `npm run test:integration` | **4,291 passed**, 1 skipped, none failed (45 files), after the last source change |
-| `npm run test:e2e` with `CI=1` against the production build | E2E_PROD |
-| `npm run test:e2e` against `next dev` | E2E_DEV |
+| `npm run test:e2e` with `CI=1` against the production build | Full suite, after the last source change: **115 passed** (115 tests), 10.8 minutes |
+| `npm run test:e2e` against `next dev` | Not completed: the full run was stopped partway at the owner's request. The new spec passed 6 of 6 against `next dev` after the 320 px fix |
 | `db:generate` | No changes; the migration reviewed |
 | Permission matrix | The item matrix covers every exported operation of the reports, dashboards and gadgets modules, and the user live topic, for all 15 kinds of actor. A new "Phase 16 report reads" check runs for each reader. Burndown scope, the sprint report's lists, today's cumulative flow, cumulative created and the control chart all match what that reader can view. A project-shared dashboard's filter gadget includes the restricted item only for people in the restriction. A hidden dashboard answers exactly like a missing one |
 | Screens and access | Four new pages, all needing sign-in. Reports need a project the reader can browse. A dashboard needs the reader to own it or have it shared with them. Added to `accounts.spec.ts`'s page list and `look-and-feel.spec.ts`'s screens and phone list. Each passes axe in light and dark mode, and reflows at 320 px |
-| Text in audit, outbox, jobs and events | E2E_TEXT |
+| Text in audit, outbox, jobs and events | After the production-build browser run: 133 audit rows, 92 outbox rows, 5 job rows and 21 notifications. None held the run's words (the note "Tide tables" and its address, the item summaries, "Survey overview", "Ada's private list"). As a control, 1 dashboard row, 2 gadget rows and 6 item rows did. The integration test checks the same for note text and settings |
 | Performance (D27) | A person in many projects, with a 5,000-item project. Cumulative flow over 90 days 220 ms, created vs resolved 176 ms, control chart 232 ms, a 300-item sprint's burndown 59 ms, and a 20-gadget dashboard 823 ms. All within the plan's limits (1.5 s, 1 s and 3 s) |
 | Theme tokens | 8 new chart tokens. `theme.test.ts` checks each for 3:1 against every surface in both modes. It also checks that neighboring colors stay apart: at least 8 (OKLab ×100) for protan, deutan and tritan vision and 15 for full color vision, with a control pair that must fail. No raw colors in components |
 | Atlassian names, icons, colors or copy | None. Icons are Lucide's `Gauge` and `ChartColumn`, the palette is our own, and the wording is this product's own |
 | Rules in `CLAUDE.md` | No `process.env` outside `src/config/`, and no Drizzle in components. Actions only call modules |
 | Secrets | None in the changed and new files |
-| CI | Not run yet. It runs after the owner pushes |
+| CI | **Passed**, as reported by the owner on 2026-12-06 |
 
 ### Browser runs
 
