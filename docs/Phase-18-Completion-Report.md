@@ -1,6 +1,6 @@
 # Phase 18 Completion Report
 
-**Status: complete, waiting for owner review.** The plan was approved as recommended on 2026-12-09 (C1, C2, D1 to D27). Nothing is committed. CI is not run (the owner pushes).
+**Status: accepted by the owner on 2026-12-09 (`9ca4191`, CI passed).** The plan was approved as recommended on 2026-12-09 (C1, C2, D1 to D27).
 
 ## Summary
 
