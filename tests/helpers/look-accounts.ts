@@ -7,6 +7,7 @@ import {
   dashboards,
   groupMemberships,
   groups,
+  importRuns,
   itemAccessRequests,
   itemTypes,
   organizationRoleAssignments,
@@ -208,6 +209,19 @@ async function main() {
     requesterUserId: userId,
     note: "I write the survey reports.",
   });
+  // An upload waiting to be matched to fields (Phase 19).
+  const [importRun] = await database
+    .insert(importRuns)
+    .values({
+      organizationId,
+      projectId: project.id,
+      startedByUserId: adminId,
+      header: ["Summary", "Type", "Notes"],
+      rowCount: 2,
+      mapping: { "0": "summary", "1": "type" },
+      fileText: "Summary,Type,Notes\nPrint the buoy charts,Task,Keep dry\nOrder rope,Task,\n",
+    })
+    .returning({ id: importRuns.id });
   // A version and a component on the first item (Phase 15).
   const [version] = await database
     .insert(projectVersions)
@@ -245,6 +259,7 @@ async function main() {
       projectKey: project.key,
       filterId: filter.id,
       bulkJobId: job.id,
+      importRunId: importRun.id,
       itemId: first.id,
       versionId: version.id,
     }),

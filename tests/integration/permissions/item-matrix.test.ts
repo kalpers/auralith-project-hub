@@ -25,6 +25,7 @@ import {
   userSessions,
   workItemLinks,
   workItems,
+  importRuns,
 } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
@@ -69,6 +70,8 @@ import * as trashModule from "@/modules/work-items/trash";
 import * as moveItemModule from "@/workflows/move-item";
 import * as cloneItemModule from "@/workflows/clone-item";
 import * as deleteProjectModule from "@/workflows/delete-project";
+import * as exportItemsModule from "@/modules/import-export/export-items";
+import * as importCsvModule from "@/workflows/import-csv";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
 import { attachmentRow, parts, testDisk } from "../../helpers/files";
@@ -128,6 +131,9 @@ const actors = {} as Record<Who, Actor | null>;
 let projectId: string;
 let freshProject: (archived?: boolean) => Promise<string>;
 let freshTrashedItem: () => Promise<string>;
+/** An uploaded import started by the owning member, and one whose failed rows are kept (Phase 19). */
+let freshImport: () => Promise<string>;
+let failedImport: () => Promise<string>;
 let projectKey: string;
 let itemId: string;
 let itemNumber: number;
@@ -243,6 +249,9 @@ const dashboardOwner: Rule = ownerOnly;
 /** Phase 18: deleting and restoring items and the trash screen are "delete items", an administrator's. */
 const browseAndCreate: Rule = members;
 const trashManagers: Rule = { allowed: ADMINISTRATORS, refusal: "not_found" };
+/** Phase 19: an import belongs to its starter (an owning SBU member here) and the project's administrators. */
+const importOwners: Rule = { allowed: [...ADMINISTRATORS, "owning SBU member"], refusal: "not_found" };
+const importStarter: Rule = { allowed: ["owning SBU member"], refusal: "not_found" };
 const anyRange = { projectKey: "", typeIds: [] as string[] };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
@@ -420,6 +429,46 @@ const operations: Record<string, Operation> = {
         includeLinks: false,
         requestKey: randomUUID(),
       }),
+  },
+  // Phase 19: export is a read of the list, so it needs only what the list needs.
+  exportItems: {
+    rule: browse,
+    run: (actor) => exportItemsModule.exportItems(db(), actor, { projectKey, columns: "key", text: "" }),
+  },
+  searchForExport: {
+    rule: browse,
+    run: (actor) => itemSearchModule.searchForExport(db(), actor, { projectKey, columns: "key", text: "" }),
+  },
+  // Not a CSV, so an allowed call is refused as invalid after the permission check and keeps nothing.
+  uploadImport: {
+    rule: browseAndCreate,
+    run: (actor) => importCsvModule.uploadImport(db(), actor, { projectKey, bytes: new Uint8Array([0xff]) }),
+  },
+  listImports: {
+    rule: browseAndCreate,
+    run: (actor) => importCsvModule.listImports(db(), actor, projectKey),
+  },
+  getImport: {
+    rule: importOwners,
+    run: async (actor) => importCsvModule.getImport(db(), actor, await freshImport()),
+  },
+  // Summary left unmatched, so an allowed call is refused as invalid and starts nothing.
+  checkImport: {
+    rule: importStarter,
+    run: async (actor) => importCsvModule.checkImport(db(), actor, { runId: await freshImport(), mapping: { "0": "type" } }),
+  },
+  // Not checked yet, so an allowed call is refused as not possible.
+  startImport: {
+    rule: importStarter,
+    run: async (actor) => importCsvModule.startImport(db(), actor, { runId: await freshImport(), requestKey: randomUUID() }),
+  },
+  cancelImport: {
+    rule: importOwners,
+    run: async (actor) => importCsvModule.cancelImport(db(), actor, await freshImport()),
+  },
+  getFailedRows: {
+    rule: importOwners,
+    run: async (actor) => importCsvModule.getFailedRows(db(), actor, await failedImport()),
   },
   listArchivedProjects: {
     rule: typeManagers,
@@ -1394,6 +1443,14 @@ beforeAll(async () => {
     return made.itemId;
   };
 
+  freshImport = async () =>
+    (await importCsvModule.uploadImport(db(), owningMember.actor, { projectKey, bytes: new TextEncoder().encode("Summary\nx") })).runId;
+  failedImport = async () => {
+    const runId = await freshImport();
+    await db().update(importRuns).set({ failedCsv: "Summary,Problem\r\nx,y\r\n" }).where(eq(importRuns.id, runId));
+    return runId;
+  };
+
   const types = await typesModule.listItemTypes(db(), organizationAdmin.actor);
   typeId = types.find((type) => type.builtIn === "task")!.id;
   typeName = types.find((type) => type.builtIn === "bug")!.name;
@@ -1572,6 +1629,11 @@ afterAll(() => setRequireTwoStep(false));
 
 // Helpers for other commands inside a transaction, never called with a request's actor.
 const notProtected = [
+  // Phase 19: the clean-up job, the lookups of a job's batch, and a cell's text.
+  "cleanUpImports",
+  "exportCell",
+  "startableStatuses",
+  "startingStatusId",
   "applyStarterBoard",
   "applyStarterWorkflow",
   "applyTransition",
@@ -1719,6 +1781,8 @@ it("covers every exported operation", () => {
     moveItemModule,
     cloneItemModule,
     deleteProjectModule,
+    exportItemsModule,
+    importCsvModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
+import { getImport, listImports } from "@/workflows/import-csv";
 import { getDatabase } from "@/db";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { getGroup, listOrganizationGroups, listSbuGroups } from "@/modules/groups/groups";
@@ -184,6 +185,20 @@ export const loadItemMovePage = (actor: Actor, key: { projectKey: string; number
   });
 
 /** A project's trash (2.10, D19). */
+/** A project's imports and its upload form (17.2, Phase 19 D8). Needs "create items" there. */
+export const loadImportsPage = (actor: Actor, key: string) =>
+  loadForPage(async () => ({
+    project: await getProject(getDatabase(), actor, key),
+    imports: await listImports(getDatabase(), actor, key),
+  }));
+
+/** One import: its mapping, check, progress and result. */
+export const loadImportPage = (actor: Actor, runId: string) =>
+  loadForPage(async () => {
+    const run = await getImport(getDatabase(), actor, runId);
+    return { run, project: await getProject(getDatabase(), actor, run.projectKey) };
+  });
+
 export const loadTrashPage = (actor: Actor, key: string) =>
   loadForPage(async () => listTrash(getDatabase(), actor, { projectKey: key }));
 

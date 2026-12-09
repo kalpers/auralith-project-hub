@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
 import { LinkButton } from "@/components/fields";
@@ -55,10 +55,16 @@ export default async function ItemsPage({
       }}
       actions={
         mayCreate && (
-          <LinkButton kind="primary" href={`/projects/${project.key}/items/new`}>
-            <Plus aria-hidden size={16} />
-            Create item
-          </LinkButton>
+          <>
+            <LinkButton kind="secondary" href={`/projects/${project.key}/import`}>
+              <Upload aria-hidden size={16} />
+              Import CSV
+            </LinkButton>
+            <LinkButton kind="primary" href={`/projects/${project.key}/items/new`}>
+              <Plus aria-hidden size={16} />
+              Create item
+            </LinkButton>
+          </>
         )
       }
     >

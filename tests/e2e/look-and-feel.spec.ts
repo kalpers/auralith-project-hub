@@ -25,6 +25,7 @@ let ids: {
   projectKey: string;
   filterId: string;
   bulkJobId: string;
+  importRunId: string;
   itemId: string;
   versionId: string;
   dashboardId: string;
@@ -78,6 +79,8 @@ function screens(): Record<string, string> {
     "/projects/[key]/reports": `/projects/${ids.projectKey}/reports`,
     "/projects/[key]/reports/[report]": `/projects/${ids.projectKey}/reports/cumulative-flow`,
     "/projects/[key]/settings": `/projects/${ids.projectKey}/settings`,
+    "/projects/[key]/import": `/projects/${ids.projectKey}/import`,
+    "/projects/[key]/import/[runId]": `/projects/${ids.projectKey}/import/${ids.importRunId}`,
     "/projects/[key]/settings/board": `/projects/${ids.projectKey}/settings/board`,
     "/projects/[key]/settings/fields": `/projects/${ids.projectKey}/settings/fields`,
     "/projects/[key]/settings/item-types": `/projects/${ids.projectKey}/settings/item-types`,
@@ -285,7 +288,7 @@ test("the chosen appearance is kept on the account, and the sidebar can be hidde
 test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)", async ({
   browser,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const context = await browser.newContext({
     viewport: { width: 320, height: 640 },
     hasTouch: true,
@@ -341,6 +344,8 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     `/items/${ids.projectKey}-1/move`,
     `/projects/${ids.projectKey}/settings/lifecycle`,
     `/projects/${ids.projectKey}/trash`,
+    `/projects/${ids.projectKey}/import`,
+    `/projects/${ids.projectKey}/import/${ids.importRunId}`,
   ]) {
     await phone.goto(url);
     await expect(phone.locator("h1")).toBeVisible();

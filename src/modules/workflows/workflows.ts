@@ -243,6 +243,46 @@ export async function initialStatusId(tx: Transaction, projectId: string): Promi
   return row.id;
 }
 
+/**
+ * The statuses a new item may start in besides the initial one (Phase 19 D12): those the workflow
+ * lets an item reach straight from the initial status, by a transition that needs no permission
+ * and no field, and that don't finish the work (a resolution would be needed). Locked against
+ * publishing, as `initialStatusId`.
+ */
+export async function startableStatuses(tx: Transaction, projectId: string) {
+  const initial = await initialStatusId(tx, projectId);
+  const rows = await tx
+    .select({ id: workflowStatuses.id, name: workflowStatuses.name, isInitial: workflowStatuses.isInitial })
+    .from(workflowStatuses)
+    .innerJoin(workflows, eq(workflows.id, workflowStatuses.workflowId))
+    .where(
+      and(
+        eq(workflows.projectId, projectId),
+        isNull(workflowStatuses.removedAt),
+        sql`${workflowStatuses.category} <> 'done'`,
+        or(
+          eq(workflowStatuses.isInitial, true),
+          sql`exists (
+            select 1 from workflow_transitions t
+            where t.workflow_id = ${workflows.id} and t.to_status_id = ${workflowStatuses.id}
+              and (t.from_status_id is null or t.from_status_id = ${initial})
+              and t.permission is null and cardinality(t.required_fields) = 0
+          )`,
+        ),
+      ),
+    )
+    .orderBy(asc(workflowStatuses.position));
+  return rows;
+}
+
+/** A chosen starting status, if the workflow allows it (D12); else the same refusal as any bad input. */
+export async function startingStatusId(tx: Transaction, projectId: string, statusId: string): Promise<string> {
+  if (!(await startableStatuses(tx, projectId)).some((status) => status.id === statusId)) {
+    throw new AppError("validation_failed");
+  }
+  return statusId;
+}
+
 /** The organization's resolutions, the default first (3.6, C5). */
 export async function listResolutions(tx: Transaction, organizationId: string) {
   return tx

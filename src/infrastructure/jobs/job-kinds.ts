@@ -3,6 +3,7 @@ import { searchJobKinds } from "@/modules/search/entries";
 import { statusMoveKinds } from "@/modules/workflows/status-move-job";
 import { bulkEditKinds } from "@/workflows/bulk-edit";
 import { deleteProjectJobKinds } from "@/workflows/delete-project";
+import { importJobKinds } from "@/workflows/import-csv";
 import { releaseJobKinds } from "@/workflows/release-version";
 
 import type { JobKinds } from "./job-definitions";
@@ -19,4 +20,5 @@ export const jobKinds: JobKinds = {
   ...bulkEditKinds,
   ...releaseJobKinds,
   ...deleteProjectJobKinds,
+  ...importJobKinds,
 };

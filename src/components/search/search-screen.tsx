@@ -1,9 +1,10 @@
-import { ExternalLink, X } from "lucide-react";
+import { Download, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 
 import { copyFilterAction, saveFilterAction, updateFilterAction } from "@/app/search/actions";
 import { ActionForm } from "@/components/action-form";
+import { buttonClass } from "@/components/button-kinds";
 import { DateText } from "@/components/dates";
 import { Empty, Field, LinkButton, Notice } from "@/components/fields";
 import { PriorityLabel, TypeIcon } from "@/components/item-icons";
@@ -156,6 +157,12 @@ export function SearchScreen({
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {!live && <RefreshButton />}
+            {result.outcome === "ok" && result.rows.length > 0 && (
+              <a href={exportHref(address, columnIds, projectKey)} download className={buttonClass("secondary")}>
+                <Download aria-hidden size={16} />
+                Export CSV
+              </a>
+            )}
             <ColumnsMenu key={columnIds.join(",")} offered={offeredColumns(options.customFields)} chosen={columnIds} hrefFor={href(path, { ...keep, columns: null })} />
           </div>
         </div>
@@ -220,6 +227,16 @@ export function SearchScreen({
       {panel && <ItemPanel panel={panel} closeHref={baseHref} />}
     </div>
   );
+}
+
+/** The CSV export of this list: the filter text or saved filter and the columns shown (Phase 19 D1). */
+function exportHref(address: SearchAddress, columns: readonly string[], projectKey: string | undefined): string {
+  const params = new URLSearchParams();
+  if (projectKey) params.set("project", projectKey);
+  if (address.q !== null) params.set("q", address.q);
+  if (address.filter) params.set("filter", address.filter);
+  params.set("columns", columns.join(","));
+  return `/api/export?${params.toString()}`;
 }
 
 /** The filter limited to one project, for a bulk edit of every result on its Items screen. */

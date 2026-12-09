@@ -200,6 +200,11 @@ export const auditEventDefinitions = {
   "items.deleted": z.strictObject({ subtasks: count }),
   "items.restored": z.strictObject({ subtasks: count }),
   "items.purged": z.strictObject({ projectId: z.uuid(), items: count }),
+  // Phase 19 D21: counts, keys and column names only, never filter text or cell values.
+  "items.exported": z.strictObject({ rows: count, columns: z.array(z.string().max(80)).max(20) }),
+  "imports.started": z.strictObject({ projectId: z.uuid(), rows: count }),
+  "imports.completed": z.strictObject({ projectId: z.uuid(), created: count, failed: count }),
+  "imports.cancelled": z.strictObject({ projectId: z.uuid(), created: count }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

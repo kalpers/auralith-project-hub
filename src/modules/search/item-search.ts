@@ -304,6 +304,63 @@ export async function searchItems(database: Database, actor: Actor | null, input
   });
 }
 
+export const EXPORT_MAX_ROWS = 5000;
+const EXPORT_BATCH = 500;
+
+export type ExportRows =
+  | { outcome: "error"; problem: FilterProblem }
+  | { outcome: "too-many"; limit: number }
+  | { outcome: "ok"; columns: ColumnInfo[]; rows: ResultRow[]; projectKey: string | null; projectId: string | null };
+
+/**
+ * Every item the reader can view that a filter matches, in the filter's order, up to 5,000, for a
+ * CSV export (17.1, Phase 19 D3, D4). The same filter text, access filter and columns as the list.
+ * More than the limit is refused with no count, so nothing says how many items exist (C1). Rows
+ * are read in batches of 500 in one transaction, so the file is one consistent view.
+ */
+export async function searchForExport(database: Database, actor: Actor | null, input: SearchInput): Promise<ExportRows> {
+  return withTransaction(database, async (tx) => {
+    const user = await requireUser(tx, actor);
+    const project = input.projectKey
+      ? (await requireProjectPermission(tx, actor, { key: input.projectKey }, "project.browse")).project
+      : null;
+    const saved = input.filterId ? await savedFilterToRun(tx, user, input.filterId) : null;
+    const text = input.text ?? saved?.query ?? "";
+    const lenient = input.lenient ?? (saved !== null && input.text === undefined && saved.lenient);
+    const custom = await filterableFields(tx, user.organizationId);
+    const columns = columnInfo(parseColumns(input.columns ?? saved?.columns), custom);
+    let compiled: CompiledFilter;
+    try {
+      compiled = await compileFilter(await filterContext(tx, user, lenient), text, custom);
+    } catch (error) {
+      if (!(error instanceof FilterError)) throw error;
+      return { outcome: "error", problem: filterProblem(text, error) };
+    }
+    const ids = (
+      await tx
+        .select({ id: workItems.id })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.organizationId, user.organizationId),
+            visibleTo(user.id),
+            project ? eq(workItems.projectId, project.id) : undefined,
+            sql`(${compiled.where})`,
+          ),
+        )
+        .orderBy(...compiled.orderBy)
+        .limit(EXPORT_MAX_ROWS + 1)
+    ).map((row) => row.id);
+    if (ids.length > EXPORT_MAX_ROWS) return { outcome: "too-many", limit: EXPORT_MAX_ROWS };
+    const rows: ResultRow[] = [];
+    const columnIds = columns.map((column) => column.id);
+    for (let at = 0; at < ids.length; at += EXPORT_BATCH) {
+      rows.push(...(await readRows(tx, user.id, ids.slice(at, at + EXPORT_BATCH), columnIds, custom)));
+    }
+    return { outcome: "ok", columns, rows, projectKey: project?.key ?? null, projectId: project?.id ?? null };
+  });
+}
+
 /**
  * The IDs of up to `limit` items matching a filter that the reader can view, in the filter's order,
  * for a bulk edit's selection (D25). Throws `FilterError` for a mistake.

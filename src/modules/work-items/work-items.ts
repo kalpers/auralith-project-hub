@@ -62,7 +62,7 @@ import {
   transitionLabel,
   transitionsFrom,
 } from "@/modules/workflows/workflow-rules";
-import { initialStatusId, listResolutions, loadWorkflow } from "@/modules/workflows/workflows";
+import { initialStatusId, listResolutions, loadWorkflow, startingStatusId } from "@/modules/workflows/workflows";
 import {
   componentDefaultAssignee,
   itemListIds,
@@ -312,6 +312,14 @@ export type CreateItemInput = {
   components?: string[];
   fixVersions?: string[];
   affectsVersions?: string[];
+  /**
+   * A status other than the initial one to start in, for an import (Phase 19 D12). It must be one of
+   * the project's workflow statuses that the workflow lets an item reach straight from the initial
+   * status with nothing required; the import checks this and the create command repeats it.
+   */
+  startStatusId?: string;
+  /** An import's items send no assignment or mention notices (Phase 19 D15). */
+  quiet?: boolean;
   requestKey: string;
 };
 
@@ -484,7 +492,9 @@ export async function createItemIn(
           originalEstimateMinutes,
           sprintId,
           // New items start in the workflow's initial status (Phase 6 D5).
-          statusId: await initialStatusId(tx, project.id),
+          statusId: input.startStatusId
+            ? await startingStatusId(tx, project.id, input.startStatusId)
+            : await initialStatusId(tx, project.id),
         };
         let item: ItemRow | undefined;
         for (let attempt = 0; attempt < 5 && !item; attempt += 1) {
@@ -561,7 +571,7 @@ export async function createItemIn(
           ...ID_LIST_FIELDS.flatMap((field) =>
             lists[field].length > 0 ? [{ field, from: [] as string[], to: lists[field] }] : [],
           ),
-        ], { assigned: assigneeUserId ?? null, mentioned });
+        ], input.quiet ? { assigned: null, mentioned: [] } : { assigned: assigneeUserId ?? null, mentioned });
         await announceItemChange(tx, {
           projectId: project.id,
           itemId: item.id,

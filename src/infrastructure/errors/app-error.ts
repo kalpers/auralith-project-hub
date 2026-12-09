@@ -15,6 +15,8 @@ export const ERROR_CODES = {
   infected: { status: 422, message: "This file was refused, because it may hold a virus." },
   scanner_unavailable: { status: 503, message: "Files can't be checked for viruses now. Try again later." },
   storage_unavailable: { status: 503, message: "Files can't be reached now. Try again later." },
+  // Phase 19 D7: ten exports a minute for one person.
+  rate_limited: { status: 429, message: "Too many exports. Wait a minute and try again." },
   internal_error: { status: 500, message: "Something went wrong." },
 } as const;
 

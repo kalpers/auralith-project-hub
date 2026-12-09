@@ -47,6 +47,8 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/projects/[key]/reports": "signed in",
   "/projects/[key]/reports/[report]": "signed in",
   "/projects/[key]/settings": "signed in",
+  "/projects/[key]/import": "signed in",
+  "/projects/[key]/import/[runId]": "signed in",
   "/projects/[key]/settings/board": "signed in",
   "/projects/[key]/settings/fields": "signed in",
   "/projects/[key]/settings/item-types": "signed in",
@@ -72,6 +74,7 @@ const address = (page: string) =>
     .replace("[groupId]", crypto.randomUUID())
     .replace("[id]", crypto.randomUUID())
     .replace("[versionId]", crypto.randomUUID())
+    .replace("[runId]", crypto.randomUUID())
     .replace("[report]", "burndown")
     .replace("[key]", "WEB");
 

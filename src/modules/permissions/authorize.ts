@@ -17,7 +17,17 @@ import {
 } from "./organization-permissions";
 
 /** Who a request says it is. Nothing is allowed until it is checked in the transaction. */
-export type Actor = { userId: string; sessionId: string; requestId: string };
+export type Actor = {
+  userId: string;
+  sessionId: string;
+  requestId: string;
+  /**
+   * Set only by a background job acting for the person who started it (Phase 19 D15): the person
+   * must still be active, with all their permissions checked, but the session they started it from
+   * may have ended. Never built from a request.
+   */
+  viaJob?: true;
+};
 
 export type AuthorizedUser = {
   id: string;
@@ -42,13 +52,15 @@ async function loadActor(
   const [user] = lock ? await query.for(lock) : await query;
   if (user?.status !== "active") throw new AppError("unauthenticated");
 
-  const [session] = await tx
-    .select({ id: userSessions.id })
-    .from(userSessions)
-    .where(
-      and(eq(userSessions.id, actor.sessionId), eq(userSessions.userId, user.id), liveSession()),
-    );
-  if (!session) throw new AppError("unauthenticated");
+  if (!actor.viaJob) {
+    const [session] = await tx
+      .select({ id: userSessions.id })
+      .from(userSessions)
+      .where(
+        and(eq(userSessions.id, actor.sessionId), eq(userSessions.userId, user.id), liveSession()),
+      );
+    if (!session) throw new AppError("unauthenticated");
+  }
 
   const [organization] = await tx
     .select({ requireTwoStep: organizations.requireTwoStep })
