@@ -24,6 +24,13 @@ export const APPEND_ONLY_FOR_RUNTIME = [
   "item_work_logs",
 ] as const;
 
+/** What the runtime role may call to end an item's or a project's life (Phase 18). Constants, no quotes. */
+const PURGE_FUNCTIONS = [
+  "purge_trashed_items(uuid[])",
+  "purge_project_items(uuid, uuid[])",
+  "purge_project(uuid)",
+] as const;
+
 export type RoleSummary = { runtimeRole: string; created: boolean };
 
 /**
@@ -77,6 +84,11 @@ export async function applyRoles(ownerUrl: string, runtimeUrl: string): Promise<
       await run("revoke all on all tables in schema public from %I", runtimeRole);
       await run("grant select, insert, update, delete on all tables in schema public to %I", runtimeRole);
       await run("grant usage, select on all sequences in schema public to %I", runtimeRole);
+      // The only way history, work logs and workflow versions are ever deleted: purging trashed
+      // items and deleting an archived project (Phase 18 C4). The other purge functions stay the owner's.
+      for (const signature of PURGE_FUNCTIONS) {
+        await run(`grant execute on function ${signature} to %I`, runtimeRole);
+      }
       for (const table of APPEND_ONLY_FOR_RUNTIME) {
         await run("revoke update, delete on %I from %I", table, runtimeRole);
       }

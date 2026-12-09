@@ -8,6 +8,7 @@ export const ADMIN_PLACES = [
   { href: "/admin/groups", label: "Organization groups", permission: "groups.manage" },
   { href: "/admin/item-types", label: "Item types", permission: "item-types.manage" },
   { href: "/admin/fields", label: "Custom fields", permission: "fields.manage" },
+  { href: "/admin/archived-projects", label: "Archived projects", permission: "projects.delete" },
   {
     href: "/admin/settings",
     label: "Organization settings",

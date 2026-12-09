@@ -12,7 +12,7 @@ import {
 import { ActionForm } from "@/components/action-form";
 import { CustomFieldRows } from "@/components/custom-fields";
 import { DateText } from "@/components/dates";
-import { Badge, Field, LinkButton, List, Section } from "@/components/fields";
+import { Badge, Field, LinkButton, List, Notice, Section } from "@/components/fields";
 import {
   AssigneeField,
   ChoiceField,
@@ -42,6 +42,7 @@ import { Page } from "@/components/signed-in-page";
 import { StatusField } from "@/components/status-field";
 import { StatusLozenge } from "@/components/status-lozenge";
 import { TimeTracking } from "@/components/time-tracking";
+import { deleteItemAction } from "@/app/items/lifecycle-actions";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadItemPage } from "@/http/page-data";
 import { ORDER_COOKIE, parseCommentOrder } from "@/modules/comments/comment-rules";
@@ -81,8 +82,12 @@ export default async function ItemPage({
     comments: commentCount,
     order,
   });
+  // An old key, from a move or a key change, shows the item under its current key (Phase 18 C1).
+  if (item.key !== canonical) redirect(`/items/${item.key}`);
   const may = new Set(item.permissions);
-  const mayEdit = may.has("items.edit");
+  const archived = item.project.archived;
+  // An archived project accepts no change (Phase 18 D2).
+  const mayEdit = may.has("items.edit") && !archived;
   // Images go in the text with "attach files" (Phase 11 D16).
   const uploads = may.has("items.attach")
     ? { place: { itemId: item.id }, maxMegabytes: item.maxUploadMegabytes }
@@ -156,6 +161,11 @@ export default async function ItemPage({
       }
     >
       <LiveRefresh topic={{ item: item.id }} />
+      {archived && (
+        <Notice kind="warning">
+          This project is archived, so this item is read only. A project administrator can restore the project.
+        </Notice>
+      )}
       <ImageSizesProvider sizes={imageSizes}>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
@@ -303,6 +313,32 @@ export default async function ItemPage({
 
         <aside aria-label="Details" className="min-w-0">
           <ItemWatch itemId={item.id} watch={watch} />
+          {!archived && (
+            <nav aria-label="Item actions" className="mb-4 flex flex-wrap gap-2">
+              <LinkButton href={`/items/${item.key}/clone`} kind="secondary">
+                Clone
+              </LinkButton>
+              {may.has("items.edit") && (
+                <LinkButton href={`/items/${item.key}/move`} kind="secondary">
+                  Move
+                </LinkButton>
+              )}
+            </nav>
+          )}
+          {may.has("items.delete") && !archived && (
+            <details className="mb-4 rounded-md border border-line px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium">Delete this item</summary>
+              <p className="mt-2 text-sm">
+                It moves to the project&apos;s trash for 30 days{item.subtasks.length > 0 ? ", with its subtasks" : ""}, then is
+                removed for good. Type <strong>{item.key}</strong> to confirm.
+              </p>
+              <ActionForm action={deleteItemAction} submit="Delete item">
+                <input type="hidden" name="itemId" value={item.id} />
+                <input type="hidden" name="projectKey" value={item.project.key} />
+                <Field label="Item key" name="confirmKey" required autoComplete="off" />
+              </ActionForm>
+            </details>
+          )}
           <h2 className="mb-1 text-lg font-semibold">Details</h2>
           <dl className="divide-y divide-line rounded-lg border border-line px-3">
             <Detail label="Status">

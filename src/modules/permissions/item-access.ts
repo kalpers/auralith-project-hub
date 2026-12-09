@@ -1,6 +1,6 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 
-import { itemTypes, projects, workItems } from "@/db/schema";
+import { itemKeyHistory, itemTypes, projectKeyHistory, projects, workItems } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import type { Transaction } from "@/infrastructure/transactions/with-transaction";
 
@@ -10,6 +10,13 @@ import type { ProjectPermission } from "./project-permissions";
 
 /** Where item access is worked out. A smaller scope does less work, never gives another answer. */
 export type ItemScope = { projectId: string | SQL } | { itemId: string | SQL } | undefined;
+
+/**
+ * Items in the trash are not items for any reader (2.10, Phase 18 D18): every read path uses this
+ * definition, so they vanish from lists, boards, search, counts, reports and live events at once,
+ * and answer like missing ones. The trash screen asks for them with `trashed`.
+ */
+export type ItemAccessOptions = { trashed?: boolean };
 
 const asUser = (userId: string | SQL): SQL =>
   typeof userId === "string" ? sql`${userId}::uuid` : userId;
@@ -37,7 +44,7 @@ function excluded(userId: SQL): SQL {
  * the item's project, unless a restriction leaves them out, which removes every permission (12.5,
  * `README.md` 6). The only definition of item access: single checks, lists and live updates use it.
  */
-export function itemAccess(userId: string | SQL, scope?: ItemScope): SQL {
+export function itemAccess(userId: string | SQL, scope?: ItemScope, options: ItemAccessOptions = {}): SQL {
   const user = asUser(userId);
   const where =
     scope === undefined
@@ -56,7 +63,8 @@ export function itemAccess(userId: string | SQL, scope?: ItemScope): SQL {
     from work_items i
     join item_types t on t.id = i.item_type_id
     join ${projectAccess(user, projectScope)} a on a.project_id = i.project_id
-    where ${where} and not ${excluded(user)}
+    where ${where} and ${options.trashed ? sql`i.deleted_at is not null` : sql`i.deleted_at is null`}
+      and not ${excluded(user)}
   )`;
 }
 
@@ -106,26 +114,65 @@ export async function requireItemPermission(
   options: { lock?: boolean } = {},
 ): Promise<AuthorizedItem> {
   const user = await requireUser(tx, actor);
-  const where =
-    "id" in ref
-      ? eq(workItems.id, ref.id)
-      : and(
-          eq(projects.organizationId, user.organizationId),
-          eq(projects.key, ref.projectKey),
-          eq(workItems.number, ref.number),
+  const select = async (where: SQL | undefined) => {
+    const query = tx
+      .select({ item: workItems, project: projects, level: itemTypes.level })
+      .from(workItems)
+      .innerJoin(projects, eq(projects.id, workItems.projectId))
+      .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
+      .where(where)
+      .$dynamic();
+    const [found] = options.lock ? await query.for("no key update", { of: workItems }) : await query;
+    return found;
+  };
+  let row: Awaited<ReturnType<typeof select>>;
+  if ("id" in ref) {
+    row = await select(eq(workItems.id, ref.id));
+  } else {
+    row = await select(
+      and(
+        eq(projects.organizationId, user.organizationId),
+        eq(projects.key, ref.projectKey),
+        eq(workItems.number, ref.number),
+      ),
+    );
+    // An old key still reaches the item: the key it had before a move, or its project's old key
+    // (1.7, 2.8, Phase 18 C1). Whether the reader may see it is decided below, as for any item.
+    if (!row) {
+      const [moved] = await tx
+        .select({ itemId: itemKeyHistory.itemId })
+        .from(itemKeyHistory)
+        .where(
+          and(
+            eq(itemKeyHistory.organizationId, user.organizationId),
+            eq(itemKeyHistory.oldProjectKey, ref.projectKey),
+            eq(itemKeyHistory.oldNumber, ref.number),
+          ),
         );
-  const query = tx
-    .select({ item: workItems, project: projects, level: itemTypes.level })
-    .from(workItems)
-    .innerJoin(projects, eq(projects.id, workItems.projectId))
-    .innerJoin(itemTypes, eq(itemTypes.id, workItems.itemTypeId))
-    .where(where)
-    .$dynamic();
-  const [row] = options.lock ? await query.for("no key update", { of: workItems }) : await query;
+      if (moved) {
+        row = await select(eq(workItems.id, moved.itemId));
+      } else {
+        const [renamed] = await tx
+          .select({ projectId: projectKeyHistory.projectId })
+          .from(projectKeyHistory)
+          .where(
+            and(
+              eq(projectKeyHistory.organizationId, user.organizationId),
+              eq(projectKeyHistory.oldKey, ref.projectKey),
+            ),
+          );
+        if (renamed) {
+          row = await select(and(eq(workItems.projectId, renamed.projectId), eq(workItems.number, ref.number)));
+        }
+      }
+    }
+  }
   if (!row || row.item.organizationId !== user.organizationId) throw new AppError("not_found");
 
   const permissions = await getItemPermissions(tx, user.id, row.item.id);
   if (!permissions.has("project.browse")) throw new AppError("not_found");
   if (!permissions.has(permission)) throw new AppError("forbidden");
+  // Every change in an archived project is refused (1.6, Phase 18 D2).
+  if (row.project.archivedAt && permission !== "project.browse") throw new AppError("archived");
   return { user, item: row.item, project: row.project, level: row.level, permissions };
 }

@@ -123,6 +123,8 @@ async function editItem(tx: Transaction, user: AuthorizedUser, itemId: string, c
   if (!row || row.item.organizationId !== user.organizationId) throw new Skip("no-access");
   const permissions = await getItemPermissions(tx, user.id, itemId);
   if (!permissions.has("project.browse")) throw new Skip("no-access");
+  // Nothing changes in an archived project (Phase 18 D2).
+  if (row.project.archivedAt) throw new Skip("not-allowed");
   for (const change of changes) {
     if (!permissions.has(permissionFor(change))) throw new Skip("not-allowed");
   }

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import { groups, projectQuickFilters, projects, savedFilters, savedFilterShares, sbus, users } from "@/db/schema";
@@ -300,7 +300,13 @@ async function targetsOf(tx: Transaction, owner: AuthorizedUser) {
     tx
       .select({ id: projects.id, name: projects.name, key: projects.key })
       .from(projects)
-      .where(and(eq(projects.organizationId, owner.organizationId), projectFilter(owner.id, "project.browse")))
+      .where(
+        and(
+          eq(projects.organizationId, owner.organizationId),
+          projectFilter(owner.id, "project.browse"),
+          isNull(projects.archivedAt),
+        ),
+      )
       .orderBy(asc(projects.key)),
   ]);
   return { groups: groupRows, sbus: sbuRows, projects: projectRows };

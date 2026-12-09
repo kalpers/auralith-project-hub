@@ -168,10 +168,20 @@ export const workItems = pgTable(
      */
     originalEstimateMinutes: integer("original_estimate_minutes"),
     version: integer("version").notNull().default(1),
+    /** Set while in the project's trash for 30 days (2.10, Phase 18 D18, D23). */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedByUserId: uuid("deleted_by_user_id").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "work_items_deleted_check",
+      sql`(${table.deletedAt} is null) = (${table.deletedByUserId} is null)`,
+    ),
+    index("work_items_trash_index")
+      .on(table.projectId, table.deletedAt)
+      .where(sql`${table.deletedAt} is not null`),
     uniqueIndex("work_items_number_unique").on(table.projectId, table.number),
     index("work_items_project_updated_index").on(table.projectId, table.updatedAt),
     index("work_items_parent_index").on(table.parentId),
@@ -203,6 +213,30 @@ export const workItems = pgTable(
       "work_items_dates_check",
       sql`${table.startDate} is null or ${table.dueDate} is null or ${table.startDate} <= ${table.dueDate}`,
     ),
+  ],
+);
+
+/**
+ * The keys an item had in projects it was moved out of (2.8, Phase 18 D13). Numbers are never
+ * reused, so the old key always means this item.
+ */
+export const itemKeyHistory = pgTable(
+  "item_key_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => workItems.id),
+    oldProjectKey: text("old_project_key").notNull(),
+    oldNumber: integer("old_number").notNull(),
+    movedAt: timestamp("moved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("item_key_history_key_unique").on(table.organizationId, table.oldProjectKey, table.oldNumber),
+    index("item_key_history_item_index").on(table.itemId),
   ],
 );
 

@@ -327,6 +327,9 @@ export const HISTORY_FIELDS = [
   "attachment",
   "time-remaining",
   "original-estimate",
+  // Phase 18: moved to another project (from and to are the keys), and into or out of the trash.
+  "moved",
+  "trashed",
 ] as const;
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
 

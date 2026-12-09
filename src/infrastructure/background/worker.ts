@@ -15,6 +15,7 @@ import { createAnnouncementHandlers, remindDueItems } from "@/modules/notificati
 import { createNotificationEmailHandlers } from "@/modules/notifications/notification-emails";
 import { ANNOUNCE_EVENTS, notificationEventDefinitions } from "@/modules/notifications/notification-events";
 import { deleteOldNotifications } from "@/modules/notifications/notifications";
+import { purgeExpiredTrash } from "@/modules/work-items/trash";
 
 import { repeat } from "./repeat";
 
@@ -83,6 +84,8 @@ async function cleanUp(): Promise<void> {
   await removeLeftoverUploads(database);
   // Notices after 90 days (Phase 13 D19).
   await deleteOldNotifications(database);
+  // Items in a project's trash for 30 days, with everything about them (Phase 18 D20).
+  await purgeExpiredTrash(database);
 }
 
 /** Starts the outbox, job runner and cleanup in this process, once (Phase 2 D15). */

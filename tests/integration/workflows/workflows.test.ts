@@ -635,8 +635,10 @@ describe("only two places write an item's status (C1)", () => {
         /update\s+"?work_items"?[\s\S]{0,200}?set[\s\S]{0,200}?status_id/i.test(text)
       );
     });
+    // Phase 18 (approved plan, Rules): a move's status mapping is a defined step inside the move command.
     expect(writers.map((path) => path.replaceAll("\\", "/")).sort()).toEqual([
       "src/modules/workflows/status-move-job.ts",
+      "src/workflows/move-item.ts",
       "src/workflows/transition-item.ts",
     ]);
   });

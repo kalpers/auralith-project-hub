@@ -8,6 +8,7 @@ const TABS = [
   { path: "/fields", label: "Fields" },
   { path: "/board", label: "Board" },
   { path: "/restricted", label: "Restricted items" },
+  { path: "/lifecycle", label: "Archive and key" },
   { path: "/requests", label: "Requests" },
 ] as const;
 

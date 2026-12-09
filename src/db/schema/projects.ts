@@ -51,6 +51,9 @@ export const projects = pgTable(
     /** The last item number given out; never reused (2.2, Phase 5 D3). Not part of `version`. */
     itemCounter: integer("item_counter").notNull().default(0),
     version: integer("version").notNull().default(1),
+    /** Set while archived: read only and hidden from pickers (1.6, Phase 18 D2, D23). */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedByUserId: uuid("archived_by_user_id").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -58,6 +61,10 @@ export const projects = pgTable(
       .$onUpdate(() => sql`now()`),
   },
   (table) => [
+    check(
+      "projects_archived_check",
+      sql`(${table.archivedAt} is null) = (${table.archivedByUserId} is null)`,
+    ),
     uniqueIndex("projects_key_unique").on(table.organizationId, table.key),
     uniqueIndex("projects_sbu_name_unique").on(table.sbuId, sql`lower(${table.name})`),
     check("projects_key_check", sql`${table.key} ~ '^[A-Z]{2,10}$'`),
@@ -69,6 +76,30 @@ export const projects = pgTable(
     check("projects_color_check", sql`${table.color} in (${list(PROJECT_COLORS)})`),
     check("projects_template_check", sql`${table.template} in (${list(PROJECT_TEMPLATES)})`),
     check("projects_estimate_unit_check", sql`${table.estimateUnit} in (${list(ESTIMATE_UNITS)})`),
+  ],
+);
+
+/**
+ * Keys a project had before a change (1.7, Phase 18 D7). Never reused: the old key resolves to the
+ * project, for anyone who can browse it, and no other project may take it.
+ */
+export const projectKeyHistory = pgTable(
+  "project_key_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    oldKey: text("old_key").notNull(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_key_history_key_unique").on(table.organizationId, table.oldKey),
+    index("project_key_history_project_index").on(table.projectId),
+    check("project_key_history_key_check", sql`${table.oldKey} ~ '^[A-Z]{2,10}$'`),
   ],
 );
 

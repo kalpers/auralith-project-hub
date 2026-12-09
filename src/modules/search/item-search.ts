@@ -390,6 +390,7 @@ export async function quickFind(database: Database, actor: Actor | null, text: s
           eq(projects.organizationId, user.organizationId),
           sql`(lower(${projects.name}) like ${pattern} or lower(${projects.key}) like ${pattern})`,
           projectFilter(user.id, "project.browse"),
+          isNull(projects.archivedAt),
         ),
       )
       .orderBy(asc(sql`lower(${projects.name})`))
@@ -428,7 +429,13 @@ export async function filterOptions(database: Database, actor: Actor | null) {
     const projectRows = await tx
       .select({ key: projects.key, name: projects.name })
       .from(projects)
-      .where(and(eq(projects.organizationId, user.organizationId), projectFilter(user.id, "project.browse")))
+      .where(
+        and(
+          eq(projects.organizationId, user.organizationId),
+          projectFilter(user.id, "project.browse"),
+          isNull(projects.archivedAt),
+        ),
+      )
       .orderBy(asc(projects.key));
     const statusRows = await tx
       .selectDistinct({ name: workflowStatuses.name })

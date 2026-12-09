@@ -39,6 +39,7 @@ import {
 } from "@/modules/permissions/project-permissions";
 import { getSbuPermissions, requireSbuPermission } from "@/modules/permissions/sbu-access";
 import { recordView } from "@/modules/home/recent-views";
+import { lockProjectKeys, projectKeyIsFree } from "./project-lifecycle";
 import { applyStarterBoard } from "@/modules/boards/boards";
 import { applyTemplateTypes } from "@/modules/work-items/item-types";
 import { applyStarterWorkflow } from "@/modules/workflows/workflows";
@@ -70,7 +71,7 @@ const summary = {
 export async function listProjects(
   database: Database,
   actor: Actor | null,
-  options: { sbuId?: string } = {},
+  options: { sbuId?: string; includeArchived?: boolean } = {},
 ) {
   return withTransaction(database, async (tx) => {
     const user = await requireUser(tx, actor);
@@ -83,6 +84,8 @@ export async function listProjects(
         and(
           projectFilter(user.id, "project.browse"),
           options.sbuId ? eq(projects.sbuId, options.sbuId) : undefined,
+          // Archived projects are hidden from pickers and lists unless asked for (1.6, Phase 18 D3).
+          options.includeArchived ? undefined : isNull(projects.archivedAt),
         ),
       )
       .orderBy(asc(sql`lower(${sbus.name})`), asc(sql`lower(${projects.name})`), asc(projects.id));
@@ -113,6 +116,7 @@ async function readProject(database: Database, actor: Actor | null, key: string)
         estimateUnit: projects.estimateUnit,
         leadUserId: projects.leadUserId,
         version: projects.version,
+        archivedAt: projects.archivedAt,
       })
       .from(projects)
       .innerJoin(sbus, eq(sbus.id, projects.sbuId))
@@ -200,6 +204,9 @@ export async function createProject(
       .for("share", { of: users });
     if (!lead) throw new AppError("validation_failed");
     await assertNameFree(tx, sbu.id, input.name);
+    // Takes turns with key changes, and refuses a key kept as an old one (Phase 18 D7, C1).
+    await lockProjectKeys(tx, sbu.organizationId);
+    if (!(await projectKeyIsFree(tx, sbu.organizationId, input.key))) return { outcome: "key-taken" };
 
     const [project] = await tx
       .insert(projects)

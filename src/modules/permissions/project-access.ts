@@ -108,7 +108,7 @@ export async function requireProjectPermission(
   actor: Actor | null,
   project: { id: string } | { key: string },
   permission: ProjectPermission,
-  options: { lock?: boolean } = {},
+  options: { lock?: boolean; allowArchived?: boolean } = {},
 ): Promise<AuthorizedProject> {
   const user = await requireUser(tx, actor);
   const where =
@@ -122,5 +122,9 @@ export async function requireProjectPermission(
   const permissions = await getProjectPermissions(tx, user.id, row.id);
   if (!permissions.has("project.browse")) throw new AppError("not_found");
   if (!permissions.has(permission)) throw new AppError("forbidden");
+  // Every change in an archived project is refused (1.6, Phase 18 D2). Restoring it is the one way out.
+  if (row.archivedAt && permission !== "project.browse" && !options.allowArchived) {
+    throw new AppError("archived");
+  }
   return { user, project: row, permissions };
 }

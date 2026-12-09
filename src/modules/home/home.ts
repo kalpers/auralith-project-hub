@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "@/db";
 import { itemWatches, priorities, projects, recentViews, workflowStatuses, workItems } from "@/db/schema";
@@ -129,7 +129,14 @@ async function myProjects(tx: Transaction, viewer: AuthorizedUser): Promise<Home
   const browsable = await tx
     .select({ id: projects.id, key: projects.key, name: projects.name, color: projects.color, template: projects.template })
     .from(projects)
-    .where(and(eq(projects.organizationId, viewer.organizationId), projectFilter(viewer.id, "project.browse")));
+    .where(
+      and(
+        eq(projects.organizationId, viewer.organizationId),
+        projectFilter(viewer.id, "project.browse"),
+        // Archived projects are left out (Phase 17 D6, Phase 18 D3).
+        isNull(projects.archivedAt),
+      ),
+    );
   const recent = await tx
     .select({ id: recentViews.targetId })
     .from(recentViews)

@@ -2,6 +2,7 @@ import { rebalanceKinds } from "@/modules/boards/item-ranks";
 import { searchJobKinds } from "@/modules/search/entries";
 import { statusMoveKinds } from "@/modules/workflows/status-move-job";
 import { bulkEditKinds } from "@/workflows/bulk-edit";
+import { deleteProjectJobKinds } from "@/workflows/delete-project";
 import { releaseJobKinds } from "@/workflows/release-version";
 
 import type { JobKinds } from "./job-definitions";
@@ -17,4 +18,5 @@ export const jobKinds: JobKinds = {
   ...searchJobKinds,
   ...bulkEditKinds,
   ...releaseJobKinds,
+  ...deleteProjectJobKinds,
 };

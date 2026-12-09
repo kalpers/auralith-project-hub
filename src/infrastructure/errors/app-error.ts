@@ -4,6 +4,10 @@ export const ERROR_CODES = {
   forbidden: { status: 403, message: "You can't do this." },
   not_found: { status: 404, message: "Not found or no access." },
   conflict: { status: 409, message: "This was changed elsewhere. Reload and try again." },
+  // Phase 18 D2: every change in an archived project is refused with this one message.
+  archived: { status: 409, message: "This project is archived, so it can't be changed. A project administrator can restore it." },
+  // Phase 18 D13: moving or cloning into a project that can't take the item as it is.
+  not_possible: { status: 422, message: "This can't be done as asked. Check the details and try again." },
   // Files (Phase 11 D7, D10, D11).
   too_large: { status: 413, message: "This file is too large." },
   too_many: { status: 429, message: "Too many uploads at once. Wait for one to finish." },

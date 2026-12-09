@@ -20,9 +20,11 @@ import {
   savedFilters,
   savedFilterShares,
   sbuMemberships,
+  projects as projectsTable,
   users,
   userSessions,
   workItemLinks,
+  workItems,
 } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
@@ -62,6 +64,11 @@ import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
 import * as planItemsModule from "@/workflows/plan-items";
 import * as transitionModule from "@/workflows/transition-item";
+import * as projectLifecycleModule from "@/modules/projects/project-lifecycle";
+import * as trashModule from "@/modules/work-items/trash";
+import * as moveItemModule from "@/workflows/move-item";
+import * as cloneItemModule from "@/workflows/clone-item";
+import * as deleteProjectModule from "@/workflows/delete-project";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
 import { attachmentRow, parts, testDisk } from "../../helpers/files";
@@ -119,6 +126,8 @@ type Result = "allowed" | "unauthenticated" | "forbidden" | "not_found";
 const db = () => getDatabase();
 const actors = {} as Record<Who, Actor | null>;
 let projectId: string;
+let freshProject: (archived?: boolean) => Promise<string>;
+let freshTrashedItem: () => Promise<string>;
 let projectKey: string;
 let itemId: string;
 let itemNumber: number;
@@ -231,6 +240,9 @@ const releaseManagers: Rule = administer;
 const ownerOnly: Rule = recipientOnly;
 /** Phase 16: reports are browsing (D29); a dashboard is changed only by its owner, the setter (D15). */
 const dashboardOwner: Rule = ownerOnly;
+/** Phase 18: deleting and restoring items and the trash screen are "delete items", an administrator's. */
+const browseAndCreate: Rule = members;
+const trashManagers: Rule = { allowed: ADMINISTRATORS, refusal: "not_found" };
 const anyRange = { projectKey: "", typeIds: [] as string[] };
 
 type Operation = { rule: Rule; run: (actor: Actor | null) => Promise<unknown> };
@@ -352,6 +364,72 @@ async function openRequest(): Promise<string> {
 }
 
 const operations: Record<string, Operation> = {
+  // Phase 18. Each command that would change something works on a project or item made for the call.
+  archiveProject: {
+    rule: administer,
+    run: async (actor) => projectLifecycleModule.archiveProject(db(), actor, { projectId: await freshProject() }),
+  },
+  restoreProject: {
+    rule: administer,
+    run: async (actor) => projectLifecycleModule.restoreProject(db(), actor, { projectId: await freshProject(true) }),
+  },
+  // A stale version, so an allowed call is a conflict and changes nothing.
+  changeProjectKey: {
+    rule: administer,
+    run: (actor) =>
+      projectLifecycleModule.changeProjectKey(db(), actor, { projectId, newKey: "ZQXJ", expectedVersion: 999999 }),
+  },
+  currentKeyForOldKey: {
+    rule: everyone,
+    run: (actor) => projectLifecycleModule.currentKeyForOldKey(db(), actor, "NOSUCH"),
+  },
+  // A wrong key, so an allowed call is refused as invalid and deletes nothing.
+  deleteItem: {
+    rule: administer,
+    run: (actor) => trashModule.deleteItem(db(), actor, { itemId, confirmKey: "WRONG-1" }),
+  },
+  restoreItem: {
+    rule: administer,
+    run: async (actor) => trashModule.restoreItem(db(), actor, { itemId: await freshTrashedItem() }),
+  },
+  listTrash: {
+    rule: trashManagers,
+    run: (actor) => trashModule.listTrash(db(), actor, { projectKey }),
+  },
+  // Moving an item to its own project is refused as not possible, after the checks.
+  listMoveTargets: {
+    rule: members,
+    run: (actor) => moveItemModule.listMoveTargets(db(), actor, { itemId }),
+  },
+  previewMove: {
+    rule: members,
+    run: (actor) => moveItemModule.previewMove(db(), actor, { itemId, targetProjectId: projectId }),
+  },
+  moveItem: {
+    rule: members,
+    run: (actor) => moveItemModule.moveItem(db(), actor, { itemId, targetProjectId: projectId, requestKey: randomUUID() }),
+  },
+  // An empty summary, so an allowed call is refused as invalid and makes no copy.
+  cloneItem: {
+    rule: browseAndCreate,
+    run: (actor) =>
+      cloneItemModule.cloneItem(db(), actor, {
+        itemId,
+        summary: " ",
+        includeSubtasks: false,
+        includeLinks: false,
+        requestKey: randomUUID(),
+      }),
+  },
+  listArchivedProjects: {
+    rule: typeManagers,
+    run: (actor) => deleteProjectModule.listArchivedProjects(db(), actor),
+  },
+  // The project is not archived, so an allowed call is refused as not possible.
+  deleteProject: {
+    rule: typeManagers,
+    run: (actor) => deleteProjectModule.deleteProject(db(), actor, { projectId, confirmKey: "WRONG" }),
+  },
   listProjectItems: {
     rule: browse,
     run: (actor) =>
@@ -1292,6 +1370,30 @@ beforeAll(async () => {
   await grantRole(projectId, { type: "user", id: viewer.user.id }, "viewer");
   await grantRole(projectId, { type: "user", id: directAdmin.user.id }, "administrator");
 
+  freshProject = async (archived = false) => {
+    const fresh = await createProjectRow(owning.id, owningAdmin.user);
+    await grantRole(fresh.id, { type: "sbu", id: owning.id }, "member");
+    await grantRole(fresh.id, { type: "sbu", id: other.id }, "viewer");
+    await grantRole(fresh.id, { type: "group", id: orgGroup.id }, "member");
+    await grantRole(fresh.id, { type: "user", id: viewer.user.id }, "viewer");
+    await grantRole(fresh.id, { type: "user", id: directAdmin.user.id }, "administrator");
+    if (archived) {
+      await db()
+        .update(projectsTable)
+        .set({ archivedAt: new Date(), archivedByUserId: owningAdmin.user.id })
+        .where(eq(projectsTable.id, fresh.id));
+    }
+    return fresh.id;
+  };
+  freshTrashedItem = async () => {
+    const made = await createTestItem(owningMember.actor, projectId);
+    await db()
+      .update(workItems)
+      .set({ deletedAt: new Date(), deletedByUserId: owningMember.user.id })
+      .where(eq(workItems.id, made.itemId));
+    return made.itemId;
+  };
+
   const types = await typesModule.listItemTypes(db(), organizationAdmin.actor);
   typeId = types.find((type) => type.builtIn === "task")!.id;
   typeName = types.find((type) => type.builtIn === "bug")!.name;
@@ -1566,6 +1668,13 @@ const notProtected = [
   "recordView",
   "forgetProfile",
   "photosOf",
+  // Phase 18: parts of commands that have already checked access, helpers, or the worker's purge.
+  "createItemIn",
+  "enabledTypes",
+  "lockProjectKeys",
+  "projectKeyIsFree",
+  "purgeExpiredTrash",
+  "uuidArray",
 ];
 
 it("covers every exported operation", () => {
@@ -1605,6 +1714,11 @@ it("covers every exported operation", () => {
     homeModule,
     recentViewsModule,
     profilesModule,
+    projectLifecycleModule,
+    trashModule,
+    moveItemModule,
+    cloneItemModule,
+    deleteProjectModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1743,6 +1857,20 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
   };
   const byId: Record<string, (actor: Actor | null, id: string) => Promise<unknown>> = {
     getItem: (actor, id) => itemsModule.getItem(db(), actor, { id }),
+    deleteItem: (actor, id) => trashModule.deleteItem(db(), actor, { itemId: id, confirmKey: "WRONG-1" }),
+    restoreItem: (actor, id) => trashModule.restoreItem(db(), actor, { itemId: id }),
+    listMoveTargets: (actor, id) => moveItemModule.listMoveTargets(db(), actor, { itemId: id }),
+    previewMove: (actor, id) => moveItemModule.previewMove(db(), actor, { itemId: id, targetProjectId: projectId }),
+    moveItem: (actor, id) =>
+      moveItemModule.moveItem(db(), actor, { itemId: id, targetProjectId: projectId, requestKey: randomUUID() }),
+    cloneItem: (actor, id) =>
+      cloneItemModule.cloneItem(db(), actor, {
+        itemId: id,
+        summary: "x",
+        includeSubtasks: false,
+        includeLinks: false,
+        requestKey: randomUUID(),
+      }),
     listItemHistory: (actor, id) => itemsModule.listItemHistory(db(), actor, id),
     updateItemField: (actor, id) =>
       itemsModule.updateItemField(db(), actor, { itemId: id, field: "summary", shown: "", value: "" }),

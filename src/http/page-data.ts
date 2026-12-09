@@ -52,6 +52,10 @@ import {
 } from "@/modules/filters/saved-filters";
 import { filterOptions, searchItems, type SearchInput } from "@/modules/search/item-search";
 import { getBulkEdit, getBulkEditOptions } from "@/workflows/bulk-edit";
+import { currentKeyForOldKey } from "@/modules/projects/project-lifecycle";
+import { listArchivedProjects } from "@/workflows/delete-project";
+import { listMoveTargets, previewMove } from "@/workflows/move-item";
+import { listTrash } from "@/modules/work-items/trash";
 import { getVersion, listComponents, listVersions } from "@/modules/releases/releases";
 import type { ReportUnit } from "@/modules/reports/report-rules";
 import {
@@ -146,6 +150,56 @@ export const loadProjectPage = (actor: Actor, key: string) =>
     }),
   }));
 
+/** The current key of a project, when the address holds an old one the reader may follow (1.7, C1). */
+export async function currentProjectKey(actor: Actor, oldKey: string): Promise<string | null> {
+  try {
+    return await currentKeyForOldKey(getDatabase(), actor, oldKey);
+  } catch (error) {
+    // The page itself sends someone without a live session to sign in.
+    if (error instanceof AppError) return null;
+    throw error;
+  }
+}
+
+/** The copy form: the item and the projects a copy may go to (2.7, Phase 18 D11). */
+export const loadItemClonePage = (actor: Actor, key: { projectKey: string; number: number }) =>
+  loadForPage(async () => {
+    const item = await getItem(getDatabase(), actor, key);
+    return { item, targets: await listMoveTargets(getDatabase(), actor, { itemId: item.id, forCopy: true }) };
+  });
+
+/** The move form: the item, where it can go, and what moving it to the chosen project changes (2.8, D13). */
+export const loadItemMovePage = (actor: Actor, key: { projectKey: string; number: number }, to: string) =>
+  loadForPage(async () => {
+    const item = await getItem(getDatabase(), actor, key);
+    if (!item.permissions.includes("items.edit")) throw new AppError("not_found");
+    const targets = await listMoveTargets(getDatabase(), actor, { itemId: item.id });
+    const chosen = targets.find((target) => target.key === to);
+    return {
+      item,
+      targets,
+      chosen,
+      preview: chosen ? await previewMove(getDatabase(), actor, { itemId: item.id, targetProjectId: chosen.id }) : undefined,
+    };
+  });
+
+/** A project's trash (2.10, D19). */
+export const loadTrashPage = (actor: Actor, key: string) =>
+  loadForPage(async () => listTrash(getDatabase(), actor, { projectKey: key }));
+
+/** Archiving, key change and trash, for people who administer the project (1.6, 1.7). */
+export const loadProjectLifecyclePage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    // Not through `administeredProject`: an archived project must still show its way back.
+    const project = await getProject(getDatabase(), actor, key);
+    if (!project.permissions.includes("project.administer")) throw new AppError("not_found");
+    return { project };
+  });
+
+/** Archived projects, for the organization admin who deletes them (1.6, C3). */
+export const loadArchivedProjectsPage = (actor: Actor) =>
+  loadForPage(() => listArchivedProjects(getDatabase(), actor));
+
 export const loadProjectSettingsPage = (actor: Actor, key: string, find: string) =>
   loadForPage(async () => {
     const project = await administeredProject(actor, key);
@@ -232,7 +286,8 @@ export const loadItemPage = (
       workLogs: await listWorkLogs(getDatabase(), actor, item.id),
       // Watching (11.1, Phase 13 D1, D4).
       watch: await getItemWatch(getDatabase(), actor, item.id),
-      restriction: item.permissions.includes("items.edit")
+      // Not in an archived project, where nothing can be changed (Phase 18 D2).
+      restriction: item.permissions.includes("items.edit") && !item.project.archived
         ? await getItemRestriction(getDatabase(), actor, item.id)
         : null,
     };

@@ -23,7 +23,10 @@ export type HistoryEntry = {
 };
 
 const FIELD_NAMES: Record<
-  Exclude<HistoryField, "created" | "restriction" | "status-moved" | "link" | "custom-field" | "attachment">,
+  Exclude<
+    HistoryField,
+    "created" | "restriction" | "status-moved" | "link" | "custom-field" | "attachment" | "moved" | "trashed"
+  >,
   string
 > = {
   summary: "summary",
@@ -113,6 +116,15 @@ function describe(entry: HistoryEntry): ReactNode {
           moved the item from {shown(entry.field, entry.from)} to {shown(entry.field, entry.to)}
         </>
       );
+    case "moved":
+      // By key, from and to (Phase 18 D13).
+      return (
+        <>
+          moved the item from {String(entry.from)} to {String(entry.to)}
+        </>
+      );
+    case "trashed":
+      return entry.to ? <>moved the item to the trash</> : <>restored the item from the trash</>;
     case "status-moved":
       // Made by the status move after a published workflow change (Phase 6 C1).
       return (

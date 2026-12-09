@@ -198,7 +198,7 @@ export async function listProjectItems(
   });
 }
 
-async function enabledTypes(tx: Transaction, projectId: string, level?: ItemLevel) {
+export async function enabledTypes(tx: Transaction, projectId: string, level?: ItemLevel) {
   return tx
     .select({
       id: itemTypes.id,
@@ -357,7 +357,16 @@ export async function createItem(
   actor: Actor | null,
   input: CreateItemInput,
 ): Promise<{ itemId: string; key: string }> {
-  return withTransaction(database, async (tx) => {
+  return withTransaction(database, (tx) => createItemIn(tx, actor, input));
+}
+
+/** `createItem` in the caller's transaction, so cloning makes an item and its subtasks together. */
+export async function createItemIn(
+  tx: Transaction,
+  actor: Actor | null,
+  input: CreateItemInput,
+): Promise<{ itemId: string; key: string }> {
+  {
     const user = await requireUser(tx, actor);
     const { requestKey, ...request } = input;
     const sprintId = input.sprintId ?? null;
@@ -568,7 +577,7 @@ export async function createItem(
       .innerJoin(projects, eq(projects.id, workItems.projectId))
       .where(eq(workItems.id, itemId));
     return { itemId, key: formatItemKey(created.key, created.number) };
-  });
+  }
 }
 
 async function namesOf(tx: Transaction, organizationId: string, ids: string[]) {
@@ -708,6 +717,7 @@ export async function getItem(
         name: project.name,
         color: project.color,
         template: project.template,
+        archived: project.archivedAt !== null,
       },
       level,
       summary: item.summary,

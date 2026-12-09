@@ -17,6 +17,7 @@ const role = z.enum(PROJECT_ROLES).nullable();
 const codes = z.array(z.enum(PROJECT_PERMISSIONS));
 const ids = z.array(z.uuid()).max(200);
 const count = z.number().int().nonnegative();
+const projectKey = z.string().regex(/^[A-Z]{2,10}$/);
 /** Who a restriction lets in, as IDs (Phase 5 D27). */
 const restriction = z.strictObject({ userIds: ids, groupIds: ids });
 
@@ -183,6 +184,22 @@ export const auditEventDefinitions = {
   "versions.unarchived": none,
   "versions.deleted": none,
   "components.deleted": none,
+  // Phase 18 D24: IDs, keys and counts only, never summaries, descriptions or comments.
+  "projects.archived": none,
+  "projects.restored": none,
+  "projects.key-changed": z.strictObject({ from: projectKey, to: projectKey }),
+  "projects.deleted": z.strictObject({ key: projectKey, items: count }),
+  "items.cloned": z.strictObject({ sourceItemId: z.uuid(), toProjectId: z.uuid(), subtasks: count, links: count }),
+  "items.moved": z.strictObject({
+    fromProjectId: z.uuid(),
+    toProjectId: z.uuid(),
+    fromKey: z.string().max(40),
+    toKey: z.string().max(40),
+    subtasks: count,
+  }),
+  "items.deleted": z.strictObject({ subtasks: count }),
+  "items.restored": z.strictObject({ subtasks: count }),
+  "items.purged": z.strictObject({ projectId: z.uuid(), items: count }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

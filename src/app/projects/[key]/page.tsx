@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { DateText } from "@/components/dates";
-import { Empty, LinkButton, List, Section } from "@/components/fields";
+import { Empty, LinkButton, List, Notice, Section } from "@/components/fields";
 import { TypeIcon } from "@/components/item-icons";
 import { PERMISSION_LABELS, TEMPLATE_LABELS } from "@/components/project-labels";
 import { Page } from "@/components/signed-in-page";
@@ -31,6 +31,20 @@ export default async function ProjectPage({ params }: { params: Promise<{ key: s
         },
       }}
     >
+      {project.archivedAt && (
+        <Notice kind="warning">
+          This project is archived: it is read only and hidden from pickers.
+          {mayAdminister && (
+            <>
+              {" "}
+              <Link href={`/projects/${project.key}/settings/lifecycle`} className="text-link">
+                Restore it
+              </Link>
+              .
+            </>
+          )}
+        </Notice>
+      )}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
         <dt className="font-medium text-muted">Key</dt>
         <dd>{project.key}</dd>

@@ -67,7 +67,7 @@ export function isDocument(value: unknown): value is RichText {
  * History fields that aren't field changes for watchers (D10, C5): the item's creation, and status
  * moves made by a published workflow.
  */
-const NOT_CHANGES: readonly HistoryField[] = ["created", "status-moved"];
+const NOT_CHANGES: readonly HistoryField[] = ["created", "status-moved", "trashed"];
 
 /**
  * The fields one save changed, as notices name them: a history field, or `custom-field:<id>` for
@@ -152,7 +152,7 @@ export function wantsEmail(
   return emailChoicesFor(kind, fields).some((choice) => choices[choice]);
 }
 
-const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "status-moved" | "custom-field">, string> = {
+const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "status-moved" | "custom-field" | "trashed">, string> = {
   summary: "Summary",
   description: "Description",
   type: "Type",
@@ -174,6 +174,7 @@ const FIELD_NAMES: Record<Exclude<HistoryField, "created" | "status-moved" | "cu
   components: "Components",
   fixVersions: "Fix versions",
   affectsVersions: "Affects versions",
+  moved: "Project",
 };
 
 /** A changed field's name, a custom field's by its current name. Unknown ones read "A field". */

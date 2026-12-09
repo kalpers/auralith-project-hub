@@ -8,6 +8,8 @@ export const ORGANIZATION_PERMISSIONS = [
   "groups.manage",
   "item-types.manage",
   "fields.manage",
+  // Deleting an archived project for good, without access to its items (Phase 18 C3).
+  "projects.delete",
 ] as const;
 
 export type OrganizationPermission = (typeof ORGANIZATION_PERMISSIONS)[number];

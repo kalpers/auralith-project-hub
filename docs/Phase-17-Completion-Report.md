@@ -1,6 +1,6 @@
 # Phase 17 Completion Report
 
-**Status: complete, awaiting owner review.** The plan was approved as recommended on 2026-12-09 (C1 to C5, D1 to D24).
+**Status: accepted by the owner on 2026-12-09 (`fe8f555`, CI passed).** The plan was approved as recommended on 2026-12-09 (C1 to C5, D1 to D24).
 
 ## Summary
 
@@ -64,7 +64,7 @@ Windows 11, Node 26, PostgreSQL 17 (`postgres:17-alpine`), Chromium from Playwri
 |---|---|
 | `0027_profiles_home` | `users`: `title` (1 to 100 characters or null), `photo_object_id` (reference to `stored_objects`), `photo_kind` (PNG, JPEG or WebP only), `photo_changed_at`, with a check that the three photo columns are all set or all null. New table `recent_views` (organization, user, kind `item` or `project`, target ID, viewed at; unique per person, kind and target; index on person and time). Generated, no backfill. |
 
-Reviewed and applied to the development and test databases. `phase-17-upgrade.test.ts` applies it over Phase 16 data in a database of its own. `db:generate` reports no changes.
+Reviewed and applied to the test database by the test runs. It was not applied to the development database when this report was first written, although the report said so: the owner's first sign-in failed with "Failed query" on `users` until `npm run db:migrate` was run. It has been applied since, and the columns and `recent_views` are there. After pulling this phase, run `npm run db:migrate`. `phase-17-upgrade.test.ts` applies it over Phase 16 data in a database of its own. `db:generate` reports no changes.
 
 ## Validation results
 
@@ -87,7 +87,7 @@ Reviewed and applied to the development and test databases. `phase-17-upgrade.te
 | Atlassian names, icons, colors or copy | None. Icons are Lucide's, colors are the existing theme tokens, wording is this product's own |
 | Rules in `CLAUDE.md` | No `process.env` outside `src/config/`, no Drizzle in components, no raw colors (`raw-colors.test.ts` passes). Route handlers only call modules |
 | Secrets | None in the changed and new files |
-| CI | Not run by me. The owner pushes |
+| CI | **Passed**, as reported by the owner on 2026-12-09 |
 
 ### Browser runs
 
@@ -126,7 +126,6 @@ Reviewed and applied to the development and test databases. `phase-17-upgrade.te
 - **Photos in S3.** Photos use the same storage service as attachments, and the matrix and integration tests use the disk adapter. The S3 adapter's tests are Phase 11's.
 - **A recent view opened from the search side panel.** Only the item screen and project pages record views. The side panel only links to the item screen.
 - **WebP photos.** Accepted by the same byte check as PNG and JPEG, but the tests use PNG and JPEG samples.
-- **CI.** Not run by me.
 
 ## Remaining issues
 
