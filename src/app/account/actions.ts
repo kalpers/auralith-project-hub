@@ -20,6 +20,7 @@ import {
   startTwoStep,
   type Appearance,
 } from "@/modules/auth/account";
+import { removeMyPhoto, setMyTitle } from "@/modules/organization/profiles";
 import { nameInput } from "@/modules/organization/user-input";
 
 const password = z.string().min(1).max(1000);
@@ -38,6 +39,26 @@ export async function changeNameAction(_previous: ActionState, form: FormData) {
     await changeMyName(getDatabase(), actor, nameInput.parse(text(form, "name")));
     revalidatePath("/account");
     return { message: "Name saved." };
+  });
+}
+
+export async function setTitleAction(_previous: ActionState, form: FormData) {
+  return runAction(
+    async (actor) => {
+      await setMyTitle(getDatabase(), actor, text(form, "title"));
+      revalidatePath("/account");
+      return { message: "Title saved." };
+    },
+    { validation_failed: "Use up to 100 characters." },
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- a form action takes the previous state
+export async function removePhotoAction(_previous: ActionState) {
+  return runAction(async (actor) => {
+    await removeMyPhoto(getDatabase(), actor);
+    revalidatePath("/", "layout");
+    return { message: "Photo removed." };
   });
 }
 

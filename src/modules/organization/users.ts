@@ -4,6 +4,7 @@ import type { Database } from "@/db";
 import {
   accountNotices,
   dashboards,
+  recentViews,
   groupMemberships,
   itemWatches,
   notificationPreferences,
@@ -27,6 +28,7 @@ import { cancelLinks, createLink, type LinkPurpose } from "@/modules/auth/accoun
 import { endSessions } from "@/modules/auth/sessions";
 import { deleteTwoStep } from "@/modules/auth/two-step";
 import { requirePermission, type Actor } from "@/modules/permissions/authorize";
+import { forgetProfile } from "./profiles";
 import { removeSbuAdminRoles } from "@/modules/sbus/admin-roles";
 
 export const FORMER_USER_NAME = "Former user";
@@ -417,6 +419,9 @@ export async function anonymizeUser(
     await tx.delete(savedFilters).where(eq(savedFilters.ownerUserId, user.id));
     // And their dashboards, with their shares and gadgets (Phase 16 D15).
     await tx.delete(dashboards).where(eq(dashboards.ownerUserId, user.id));
+    // Their title, photo and remembered views go too (Phase 17 D14, D5).
+    await forgetProfile(tx, user.id);
+    await tx.delete(recentViews).where(eq(recentViews.userId, user.id));
     await audit(tx, actor!, user, "users.anonymized");
   });
 }

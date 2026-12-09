@@ -18,6 +18,7 @@ import { QUICK_REACTIONS, THREAD_PAGE, type CommentOrder } from "@/modules/comme
 import type { CommentListing, ShownComment, ShownReaction, ShownThread } from "@/modules/comments/comments";
 import type { RichText as Document } from "@/modules/work-items/content";
 
+import { Avatar } from "../avatar";
 import { DateText, formatTime } from "../dates";
 import { isEmptyDoc, RichTextEditor, type ImageUploads } from "../editor/rich-text-editor";
 import { loadEmoji, searchEmoji } from "../editor/emoji";
@@ -318,7 +319,12 @@ function CommentView({
   return (
     <article id={`comment-${comment.id}`} aria-label={`Comment by ${comment.author.name}`} className="scroll-mt-20 py-2">
       <p className="text-sm">
-        <span className="font-medium">{comment.author.name}</span>{" "}
+        <span className="inline-flex items-center gap-1.5 align-middle">
+          <Avatar name={comment.author.name} size={20} photo={comment.author.photo} />
+          <Link href={`/people/${comment.author.id}`} className="inline-flex min-h-8 items-center font-medium hover:underline">
+            {comment.author.name}
+          </Link>
+        </span>{" "}
         <span className="text-xs text-muted">
           <DateText value={comment.createdAt} time />
           {comment.editedAt && (

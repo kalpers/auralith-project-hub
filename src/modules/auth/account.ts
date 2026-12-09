@@ -12,6 +12,7 @@ import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import type { AuditEventName } from "@/modules/auditing/audit-event-definitions";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
+import { photoPath } from "@/modules/home/home-rules";
 import { requireUser, type Actor, type AuthorizedUser } from "@/modules/permissions/authorize";
 
 import { requestEmail } from "./account-events";
@@ -93,7 +94,7 @@ export async function getMyAccount(database: Database, actor: Actor | null) {
       .where(and(eq(accountNotices.userId, user.id), isNull(accountNotices.dismissedAt)))
       .orderBy(asc(accountNotices.createdAt));
     const [shown] = await tx
-      .select({ appearance: users.appearance })
+      .select({ appearance: users.appearance, title: users.title, photoChangedAt: users.photoChangedAt })
       .from(users)
       .where(eq(users.id, user.id));
 
@@ -105,6 +106,8 @@ export async function getMyAccount(database: Database, actor: Actor | null) {
       mustSetUpTwoStep: user.mustSetUpTwoStep,
       permissions: [...user.permissions],
       appearance: shown.appearance,
+      title: shown.title,
+      photo: shown.photoChangedAt ? photoPath(user.id, shown.photoChangedAt) : null,
       unusedRecoveryCodes: codes.unused,
       notices,
       sessions: sessions.map((session) => ({

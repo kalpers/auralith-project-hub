@@ -64,6 +64,9 @@ import {
   listReports,
   type ReportKind,
 } from "@/modules/reports/reports";
+import { getHome } from "@/modules/home/home";
+import { recordView } from "@/modules/home/recent-views";
+import { getProfile } from "@/modules/organization/profiles";
 import { listDashboards } from "@/modules/dashboards/dashboards";
 import { getGadgetOptions, viewDashboard } from "@/modules/dashboards/gadgets";
 
@@ -214,6 +217,8 @@ export const loadItemPage = (
 ) =>
   loadForPage(async () => {
     const item = await getItem(getDatabase(), actor, key, options);
+    // Remembered for Home (Phase 17 D5), after the read and never failing the page.
+    await recordView(getDatabase(), actor, "item", item.id);
     return {
       item,
       links: await listItemLinks(getDatabase(), actor, item.id),
@@ -416,3 +421,11 @@ export const loadDashboardPage = (actor: Actor, dashboardId: string, activity?: 
       targets: dashboard.mine ? await shareTargets(getDatabase(), actor) : null,
     };
   });
+
+export const loadHomePage = (actor: Actor) => loadForPage(() => getHome(getDatabase(), actor));
+
+export const loadProfilePage = (actor: Actor, userId: string) => {
+  // A malformed address looks the same as a missing person.
+  const parsed = z.uuid().safeParse(userId);
+  return loadForPage(() => getProfile(getDatabase(), actor, parsed.success ? parsed.data : crypto.randomUUID()));
+};

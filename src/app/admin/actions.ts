@@ -8,6 +8,7 @@ import { getDatabase, type Database } from "@/db";
 import type { ActionState } from "@/http/action-state";
 import { runAction, text } from "@/http/run-action";
 import { MAX_UPLOAD_MEGABYTES, MIN_UPLOAD_MEGABYTES } from "@/modules/files/file-rules";
+import { removeProfileItem } from "@/modules/organization/profiles";
 import { sendTestEmail, updateSettings } from "@/modules/organization/settings";
 import { emailInput, nameInput } from "@/modules/organization/user-input";
 import {
@@ -170,4 +171,16 @@ export async function sendTestEmailAction() {
     },
     { conflict: "Email is off." },
   );
+}
+
+/** Removes an unsuitable title or photo from someone's profile (Phase 17 D14). */
+export async function removeProfileItemAction(_previous: ActionState, form: FormData) {
+  return runAction(async (actor) => {
+    await removeProfileItem(getDatabase(), actor, {
+      userId: userId(form),
+      item: z.enum(["title", "photo"]).parse(text(form, "item")),
+    });
+    revalidatePath("/", "layout");
+    return { message: "Removed." };
+  });
 }

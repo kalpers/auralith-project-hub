@@ -1,4 +1,4 @@
-import { Bell, Building2, FolderKanban, Gauge, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
+import { Bell, IdCard, Building2, FolderKanban, Gauge, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { COUNTED } from "@/modules/notifications/notification-rules";
@@ -13,7 +13,9 @@ import { QuickFind } from "./quick-find";
 import { SignOutButton } from "./sign-out-button";
 
 export type ShellAccount = {
+  id: string;
   name: string;
+  photo?: string | null;
   email: string | null;
   appearance: "system" | "light" | "dark";
   permissions: string[];
@@ -89,10 +91,10 @@ export function AppBar({ account, unread }: { account: ShellAccount; unread: num
           <Menu
             label={`Your account, ${account.name}`}
             buttonClassName="flex min-h-9 min-w-9 items-center justify-center rounded-full p-0.5 hover:bg-hover"
-            button={<Avatar name={account.name} size={32} />}
+            button={<Avatar name={account.name} size={32} photo={account.photo} />}
           >
             <div className="flex items-center gap-3 px-3 py-2">
-              <Avatar name={account.name} size={36} />
+              <Avatar name={account.name} size={36} photo={account.photo} />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{account.name}</p>
                 {account.email && <p className="truncate text-xs text-muted">{account.email}</p>}
@@ -102,6 +104,10 @@ export function AppBar({ account, unread }: { account: ShellAccount; unread: num
             <Link href="/account" className={menuItemClass}>
               <UserRound aria-hidden size={16} />
               My account
+            </Link>
+            <Link href={`/people/${account.id}`} className={menuItemClass}>
+              <IdCard aria-hidden size={16} />
+              My profile
             </Link>
             <MenuDivider />
             <MenuHeading>Appearance</MenuHeading>

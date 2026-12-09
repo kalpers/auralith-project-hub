@@ -620,6 +620,7 @@ export async function removeLeftoverUploads(database: Database): Promise<number>
       and(
         lt(storedObjects.createdAt, due),
         sql`not exists (select 1 from ${itemAttachments} a where a.stored_object_id = ${storedObjects.id})`,
+        sql`not exists (select 1 from users u where u.photo_object_id = ${storedObjects.id})`,
       ),
     )
     .limit(LEFTOVER_BATCH);

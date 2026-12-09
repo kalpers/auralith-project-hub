@@ -236,7 +236,7 @@ async function countByField(tx: Transaction, viewer: AuthorizedUser, resolved: R
 // ---------------------------------------------------------------------------------------------
 
 /** The viewer's unresolved items, by priority then due date (D21). */
-async function assignedToMe(tx: Transaction, viewer: AuthorizedUser) {
+export async function assignedToMe(tx: Transaction, viewer: AuthorizedUser) {
   const where = and(
     eq(workItems.organizationId, viewer.organizationId),
     eq(workItems.assigneeUserId, viewer.id),

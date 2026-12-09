@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { check, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, integer, pgTable, text, timestamp, unique, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
+import { storedObjects } from "./files";
 import { organizations } from "./organizations";
 
 export const users = pgTable(
@@ -25,6 +26,12 @@ export const users = pgTable(
     appearance: text("appearance", { enum: ["system", "light", "dark"] })
       .notNull()
       .default("system"),
+    // A plain-text job title, shown on the profile (Phase 17 D13).
+    title: text("title"),
+    // The profile photo's bytes, through a stored object (Phase 17 D14). All three or none.
+    photoObjectId: uuid("photo_object_id").references((): AnyPgColumn => storedObjects.id),
+    photoKind: text("photo_kind"),
+    photoChangedAt: timestamp("photo_changed_at", { withTimezone: true }),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -47,6 +54,14 @@ export const users = pgTable(
     check(
       "users_password_check",
       sql`${table.status} <> 'active' or ${table.passwordHash} is not null`,
+    ),
+    check(
+      "users_title_check",
+      sql`${table.title} is null or char_length(${table.title}) between 1 and 100`,
+    ),
+    check(
+      "users_photo_check",
+      sql`num_nonnulls(${table.photoObjectId}, ${table.photoKind}, ${table.photoChangedAt}) in (0, 3) and (${table.photoKind} is null or ${table.photoKind} in ('image/png', 'image/jpeg', 'image/webp'))`,
     ),
     check("users_appearance_check", sql`${table.appearance} in ('system', 'light', 'dark')`),
     check(

@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { photosOf } from "@/modules/organization/profiles";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { Database } from "@/db";
@@ -696,6 +697,7 @@ export async function getItem(
     const richValues = custom.fields.flatMap((field) =>
       field.type === "long-text" && field.value ? [field.value as RichText] : [],
     );
+    const photos = await photosOf(tx, [item.reporterUserId, ...(item.assigneeUserId ? [item.assigneeUserId] : [])]);
     return {
       id: item.id,
       key: formatItemKey(project.key, item.number),
@@ -717,9 +719,9 @@ export async function getItem(
       type: { id: row.typeId, name: row.typeName, icon: row.typeIcon },
       priority: { id: row.priorityId, name: row.priorityName, rank: row.priorityRank },
       assignee: item.assigneeUserId
-        ? { id: item.assigneeUserId, name: row.assigneeName ?? "" }
+        ? { id: item.assigneeUserId, name: row.assigneeName ?? "", photo: photos[item.assigneeUserId] ?? null }
         : null,
-      reporter: { id: item.reporterUserId, name: row.reporterName },
+      reporter: { id: item.reporterUserId, name: row.reporterName, photo: photos[item.reporterUserId] ?? null },
       labels,
       startDate: item.startDate,
       dueDate: item.dueDate,

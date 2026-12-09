@@ -19,6 +19,7 @@ import {
   type ItemIcon,
 } from "@/modules/work-items/item-rules";
 
+import { Avatar } from "./avatar";
 import { isEmptyDoc, RichTextEditor, type ImageUploads } from "./editor/rich-text-editor";
 import { Badge, buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
@@ -301,6 +302,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 }
 
 type Choice = { id: string; name: string };
+type Person = Choice & { photo: string | null };
 
 /** Type or priority: saved when chosen (D9). */
 export function ChoiceField({
@@ -373,6 +375,18 @@ export function PriorityShown({ rank, name }: { rank: number; name: string }) {
   return <PriorityLabel rank={rank} name={name} />;
 }
 
+/** A person's photo or initials and their name, linked to their profile (Phase 17 D15). */
+export function PersonLink({ person }: { person: Person }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Avatar name={person.name} size={22} photo={person.photo} />
+      <Link href={`/people/${person.id}`} className="text-link inline-flex min-h-8 items-center">
+        {person.name}
+      </Link>
+    </span>
+  );
+}
+
 /** The assignee: anyone who can be assigned and see the item (D6). */
 export function AssigneeField({
   itemId,
@@ -382,7 +396,7 @@ export function AssigneeField({
 }: {
   itemId: string;
   projectId: string;
-  value: Choice | null;
+  value: Person | null;
   mayAssign: boolean;
 }) {
   const { save, message, setMessage, pending } = useFieldSave(itemId, "assignee");
@@ -392,7 +406,7 @@ export function AssigneeField({
   return (
     <Detail label="Assignee">
       <div className="flex flex-wrap items-center gap-2 pt-1.5">
-        <span>{value ? value.name : <span className="text-muted">Unassigned</span>}</span>
+        {value ? <PersonLink person={value} /> : <span className="text-muted">Unassigned</span>}
         {mayAssign && !choosing && (
           <>
             <button

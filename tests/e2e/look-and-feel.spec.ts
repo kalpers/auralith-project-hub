@@ -62,6 +62,7 @@ function screens(): Record<string, string> {
     "/invitation": "/invitation",
     "/items/[key]": `/items/${ids.projectKey}-1`,
     "/notifications": "/notifications",
+    "/people/[userId]": `/people/${ids.userId}`,
     "/projects": "/projects",
     "/projects/[key]": `/projects/${ids.projectKey}`,
     "/projects/[key]/backlog": `/projects/${ids.projectKey}/backlog`,
@@ -329,6 +330,7 @@ test("on a phone, screens reflow from 320 px and the sidebar is a drawer (D12)",
     `/bulk/${ids.bulkJobId}`,
     `/sbus/${ids.sbuId}`,
     `/groups/${ids.groupId}`,
+    `/people/${ids.userId}`,
   ]) {
     await phone.goto(url);
     await expect(phone.locator("h1")).toBeVisible();

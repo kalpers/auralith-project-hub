@@ -15,6 +15,7 @@ import {
   linkTypes,
   notifications,
   projectQuickFilters,
+  recentViews,
   projectRolePermissions,
   savedFilters,
   savedFilterShares,
@@ -53,6 +54,9 @@ import * as releasesModule from "@/modules/releases/releases";
 import * as reportsModule from "@/modules/reports/reports";
 import * as dashboardsModule from "@/modules/dashboards/dashboards";
 import * as gadgetsModule from "@/modules/dashboards/gadgets";
+import * as homeModule from "@/modules/home/home";
+import * as recentViewsModule from "@/modules/home/recent-views";
+import * as profilesModule from "@/modules/organization/profiles";
 import * as releaseVersionModule from "@/workflows/release-version";
 import * as completeSprintModule from "@/workflows/complete-sprint";
 import * as moveCardModule from "@/workflows/move-card";
@@ -62,6 +66,7 @@ import * as transitionModule from "@/workflows/transition-item";
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
 import { attachmentRow, parts, testDisk } from "../../helpers/files";
 import { createTestItem } from "../../helpers/items";
+import { PNG } from "../../helpers/sample-files";
 import { createGroupRow, createProjectRow, createSbuRow, grantRole } from "../../helpers/projects";
 import { planInto, startTestSprint } from "../../helpers/sprints";
 
@@ -153,6 +158,7 @@ let componentId: string;
 let privateDashboardId: string;
 let privateGadgetId: string;
 let projectDashboardId: string;
+let photoOwnerId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -939,6 +945,27 @@ const operations: Record<string, Operation> = {
     run: (actor) => reportsModule.getCreatedVsResolved(db(), actor, { ...anyRange, projectKey, cumulative: false }),
   },
   getControlChart: { rule: browse, run: (actor) => reportsModule.getControlChart(db(), actor, { ...anyRange, projectKey }) },
+  // Phase 17: Home and profiles are for any signed-in person (D17); a photo is too (C4). Removing
+  // someone's title or photo needs "manage users", which only organization admins hold.
+  getHome: { rule: everyone, run: (actor) => homeModule.getHome(db(), actor) },
+  getProfile: { rule: everyone, run: (actor) => profilesModule.getProfile(db(), actor, setterId) },
+  "getProfile of someone missing": {
+    rule: { allowed: [], refusal: "not_found" },
+    run: (actor) => profilesModule.getProfile(db(), actor, randomUUID()),
+  },
+  setMyTitle: { rule: everyone, run: (actor) => profilesModule.setMyTitle(db(), actor, null) },
+  // Junk bytes: authorized and stored, then refused as not a photo, and released again.
+  setMyPhoto: { rule: everyone, run: (actor) => profilesModule.setMyPhoto(db(), files, actor, parts("not a photo")) },
+  removeMyPhoto: { rule: everyone, run: (actor) => profilesModule.removeMyPhoto(db(), actor) },
+  removeProfileItem: {
+    rule: typeManagers,
+    run: (actor) => profilesModule.removeProfileItem(db(), actor, { userId: setterId, item: "title" }),
+  },
+  openPhoto: { rule: everyone, run: (actor) => profilesModule.openPhoto(db(), actor, photoOwnerId) },
+  "openPhoto of someone without one": {
+    rule: { allowed: [], refusal: "not_found" },
+    run: (actor) => profilesModule.openPhoto(db(), actor, randomUUID()),
+  },
   listDashboards: { rule: everyone, run: (actor) => dashboardsModule.listDashboards(db(), actor) },
   getDashboard: { rule: dashboardOwner, run: (actor) => dashboardsModule.getDashboard(db(), actor, privateDashboardId) },
   "getDashboard shared with the project": {
@@ -1410,6 +1437,11 @@ beforeAll(async () => {
       .returning({ id: backgroundJobs.id })
   )[0].id;
 
+  // Someone with a photo, to open (Phase 17): not one of the actors, so no operation removes it.
+  const photoOwner = await signedIn();
+  photoOwnerId = photoOwner.user.id;
+  await profilesModule.setMyPhoto(db(), files, photoOwner.actor, parts(PNG));
+
   const ended = await actorFor(plain.user);
   await db()
     .update(userSessions)
@@ -1528,6 +1560,12 @@ const notProtected = [
   "loadHistories",
   "sprintBurndown",
   "createdResolvedOf",
+  // Phase 17: a part of a dashboard read, run after its check; remembering a view never refuses
+  // and is tested on its own; the rest run inside commands that have already checked access.
+  "assignedToMe",
+  "recordView",
+  "forgetProfile",
+  "photosOf",
 ];
 
 it("covers every exported operation", () => {
@@ -1564,6 +1602,9 @@ it("covers every exported operation", () => {
     reportsModule,
     dashboardsModule,
     gadgetsModule,
+    homeModule,
+    recentViewsModule,
+    profilesModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -1987,5 +2028,43 @@ describe("Phase 16 report reads", () => {
     const hidden = await outcome(() => dashboardsModule.getDashboard(db(), actors["direct viewer"], privateDashboardId));
     expect(hidden).toBe("not_found");
     expect(await outcome(() => dashboardsModule.getDashboard(db(), actors["direct viewer"], randomUUID()))).toBe(hidden);
+  });
+});
+
+describe("Phase 17 Home and profile reads", () => {
+  it.each(BROWSERS)("show %s only items they can view", async (person) => {
+    const actor = actors[person];
+    const profile = await profilesModule.getProfile(db(), actor, setterId);
+    if (profile.anonymized) throw new Error("not anonymized");
+    // Whatever the profile lists, the reader can open (C3); the restricted items only for those let in.
+    for (const row of profile.recentWork) {
+      expect(await outcome(() => itemsModule.getItem(db(), actor, { id: row.id }))).toBe("allowed");
+    }
+    if (!IN_RESTRICTION.includes(person)) {
+      expect(profile.recentWork.some((row) => [restrictedId, restrictedRequestItem].includes(row.id))).toBe(false);
+    }
+  });
+
+  it("drops a remembered view of an item the reader can no longer view, and treats it like a missing one", async () => {
+    const outside = actors["member outside the restriction"];
+    // Remembered while visible (a fresh item, restricted afterwards)...
+    const fresh = await createTestItem(actors["owning SBU member"]!, projectId);
+    await recentViewsModule.recordView(db(), outside, "item", fresh.itemId);
+    expect((await homeModule.getHome(db(), outside)).recent.some((row) => row.id === fresh.itemId)).toBe(true);
+    await restrictionsModule.setItemRestriction(db(), actors["owning SBU member"], {
+      itemId: fresh.itemId,
+      members: { userIds: [setterId], groupIds: [] },
+    });
+    expect((await homeModule.getHome(db(), outside)).recent.some((row) => row.id === fresh.itemId)).toBe(false);
+    // ...and a view of an item they never could see is not remembered at all, as for a missing one.
+    await recentViewsModule.recordView(db(), outside, "item", restrictedId);
+    await recentViewsModule.recordView(db(), outside, "item", randomUUID());
+    const remembered = await db().select().from(recentViews).where(eq(recentViews.userId, outside!.userId));
+    expect(remembered.some((row) => row.targetId === restrictedId)).toBe(false);
+  });
+
+  it("gives the same answer for a person in another organization as for a missing one", async () => {
+    const missing = await outcome(() => profilesModule.getProfile(db(), actors["direct viewer"], randomUUID()));
+    expect(missing).toBe("not_found");
   });
 });

@@ -80,6 +80,7 @@ it("applies migrations to an empty database, and nothing the second time", async
     "project_role_permissions",
     "project_versions",
     "projects",
+    "recent_views",
     "resolutions",
     "saved_filter_shares",
     "saved_filters",

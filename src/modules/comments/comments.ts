@@ -1,4 +1,5 @@
 import { and, asc, count, countDistinct, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { photosOf } from "@/modules/organization/profiles";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -48,7 +49,7 @@ export type ShownReaction = { emoji: string; count: number; names: string[]; min
 export type ShownComment = {
   id: string;
   threadId: string | null;
-  author: { id: string; name: string };
+  author: { id: string; name: string; photo: string | null };
   /** Null once deleted (D5). */
   body: RichText | null;
   createdAt: Date;
@@ -451,10 +452,11 @@ export async function readComments(
     if (row.userId === user.id) shown.mine = true;
     reactions.set(row.commentId, list);
   }
+  const photos = await photosOf(tx, [...tops, ...replies].map((row) => row.authorId));
   const show = (row: (typeof tops)[number]): ShownComment => ({
     id: row.id,
     threadId: row.threadId,
-    author: { id: row.authorId, name: row.authorName },
+    author: { id: row.authorId, name: row.authorName, photo: photos[row.authorId] ?? null },
     body: readRichText(row.bodySchema, row.body),
     createdAt: row.createdAt,
     editedAt: row.editedAt,

@@ -63,6 +63,11 @@ export const auditEventDefinitions = {
     delivery: z.enum(["email", "shown", "command"]),
   }),
   "users.name-changed": none,
+  // Profile title and photo (Phase 17 D20). Who and whose only, never the title or the file.
+  "users.title-changed": none,
+  "users.photo-changed": none,
+  "users.title-removed": none,
+  "users.photo-removed": none,
   "users.email-changed": none,
   "users.deactivated": none,
   "users.reactivated": none,

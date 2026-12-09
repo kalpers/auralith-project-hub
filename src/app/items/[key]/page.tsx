@@ -23,6 +23,7 @@ import {
   EstimateField,
   LabelsField,
   ReleaseListField,
+  PersonLink,
   PriorityShown,
   SprintField,
   SummaryField,
@@ -350,7 +351,7 @@ export default async function ItemPage({
               mayAssign={may.has("items.assign")}
             />
             <Detail label="Reporter">
-              <span className="inline-block pt-1.5">{item.reporter.name}</span>
+              <span className="inline-block pt-1.5"><PersonLink person={item.reporter} /></span>
             </Detail>
             <LabelsField
               itemId={item.id}

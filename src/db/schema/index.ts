@@ -15,6 +15,7 @@ export * from "./organization-role-assignments";
 export * from "./organizations";
 export * from "./outbox-events";
 export * from "./projects";
+export * from "./recent-views";
 export * from "./releases";
 export * from "./sbus";
 export * from "./search";

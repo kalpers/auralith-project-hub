@@ -8,6 +8,27 @@ export function loadLocalEnv(): void {
   loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
 }
 
+/**
+ * Hosts the dev server accepts besides localhost: the host of APP_BASE_URL, so the site can be
+ * opened from another computer by its network address (npm run dev:network).
+ */
+export function devAllowedOrigins(): string[] {
+  const hosts = new Set(["127.0.0.1"]);
+  const base = process.env.APP_BASE_URL;
+  if (base && URL.canParse(base)) hosts.add(new URL(base).hostname);
+  return [...hosts];
+}
+
+/** An address set in DEV_NETWORK_HOST, to pick one when the computer has several. */
+export function devNetworkHost(): string | undefined {
+  return process.env.DEV_NETWORK_HOST || undefined;
+}
+
+/** The environment for a dev server opened at baseUrl. */
+export function devNetworkProcessEnv(baseUrl: string): NodeJS.ProcessEnv {
+  return { ...process.env, APP_BASE_URL: baseUrl };
+}
+
 export function isCi(): boolean {
   return Boolean(process.env.CI);
 }

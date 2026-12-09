@@ -38,6 +38,7 @@ import {
   type StoredPermission,
 } from "@/modules/permissions/project-permissions";
 import { getSbuPermissions, requireSbuPermission } from "@/modules/permissions/sbu-access";
+import { recordView } from "@/modules/home/recent-views";
 import { applyStarterBoard } from "@/modules/boards/boards";
 import { applyTemplateTypes } from "@/modules/work-items/item-types";
 import { applyStarterWorkflow } from "@/modules/workflows/workflows";
@@ -90,6 +91,13 @@ export async function listProjects(
 
 /** A project by key, for anyone who can browse it. Missing and hidden are both not found. */
 export async function getProject(database: Database, actor: Actor | null, key: string) {
+  const found = await readProject(database, actor, key);
+  // Remembered for Home after the read, never inside it (Phase 17 C1).
+  await recordView(database, actor, "project", found.id);
+  return found;
+}
+
+async function readProject(database: Database, actor: Actor | null, key: string) {
   return withTransaction(database, async (tx) => {
     const { user, project, permissions } = await requireProjectPermission(
       tx,

@@ -4,7 +4,7 @@ import type { Readable } from "node:stream";
 import { and, eq, isNotNull, notExists } from "drizzle-orm";
 
 import type { Database } from "@/db";
-import { itemAttachments, storedObjects } from "@/db/schema";
+import { itemAttachments, storedObjects, users } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import type { FileStorageService } from "@/infrastructure/files/file-storage";
 import { logger } from "@/infrastructure/logging/logger";
@@ -162,6 +162,8 @@ export async function releaseObjects(tx: Transaction, objectIds: string[]): Prom
               .from(itemAttachments)
               .where(and(eq(itemAttachments.storedObjectId, id), isNotNull(itemAttachments.storedObjectId))),
           ),
+          // A profile photo is held by its person (Phase 17 D14).
+          notExists(tx.select({ id: users.id }).from(users).where(eq(users.photoObjectId, id))),
         ),
       )
       .returning({ id: storedObjects.id });

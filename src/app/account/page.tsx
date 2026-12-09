@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 
+import Link from "next/link";
+
 import { ActionForm } from "@/components/action-form";
+import { Avatar } from "@/components/avatar";
+import { PhotoUpload } from "@/components/photo-upload";
 import { AppearanceChoice } from "@/components/appearance-choice";
 import { DateText } from "@/components/dates";
 import { Badge, Field, LinkButton, List, Section } from "@/components/fields";
@@ -14,7 +18,9 @@ import {
   endOtherSessionsAction,
   endSessionAction,
   removeTwoStepAction,
+  removePhotoAction,
   renewRecoveryCodesAction,
+  setTitleAction,
 } from "./actions";
 
 export const metadata: Metadata = { title: "My account" };
@@ -40,6 +46,24 @@ export default async function AccountPage() {
         <ActionForm action={changeNameAction} submit="Save name">
           <Field label="Name" name="name" defaultValue={account.name} maxLength={100} />
         </ActionForm>
+      </Section>
+      <Section title="Profile">
+        <p className="mb-3 flex items-center gap-3 text-sm text-muted">
+          <Avatar name={account.name} size={48} photo={account.photo} />
+          <span>
+            Everyone signed in can see your name, title and photo.{" "}
+            <Link href={`/people/${account.id}`} className="text-link">
+              View your profile
+            </Link>
+          </span>
+        </p>
+        <ActionForm action={setTitleAction} submit="Save title">
+          <Field label="Title (optional)" name="title" defaultValue={account.title ?? ""} maxLength={100} />
+        </ActionForm>
+        <PhotoUpload hasPhoto={Boolean(account.photo)} />
+        {account.photo && (
+          <ActionForm action={removePhotoAction} submit="Remove photo" />
+        )}
       </Section>
       <Section title="Appearance">
         <p className="mb-3 text-sm text-muted">

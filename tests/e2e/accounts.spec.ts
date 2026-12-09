@@ -31,6 +31,7 @@ const PAGES: Record<string, "public" | "signed in" | "admin"> = {
   "/invitation": "public",
   "/items/[key]": "signed in",
   "/notifications": "signed in",
+  "/people/[userId]": "signed in",
   "/projects": "signed in",
   "/projects/[key]": "signed in",
   "/projects/[key]/backlog": "signed in",

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3200",
+    "dev:network": "tsx src/cli/dev-network.ts",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3200",
     "lint": "eslint .",
@@ -21,6 +22,8 @@
     "db:migrate": "drizzle-kit migrate && tsx src/cli/db-roles.ts",
     "db:roles": "tsx src/cli/db-roles.ts",
     "db:seed": "tsx src/db/seed.ts",
+    "demo:seed": "tsx src/cli/seed-demo-data.ts",
+    "demo:seed:knowledge-hub": "tsx src/cli/seed-demo-data.ts --knowledge-hub",
     "admin:create": "tsx src/cli/create-admin.ts",
     "admin:recover": "tsx src/cli/recover-admin.ts"
   },
