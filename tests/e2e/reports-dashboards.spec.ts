@@ -53,10 +53,23 @@ async function expectAccessible(page: Page, label: string) {
   ).toEqual([]);
 }
 
+/**
+ * The scheme changes on a page that is already open, and the pointer may rest on a button from the
+ * last click. Axe reads computed colors, so let transitions finish and the hover end first, or it
+ * can read a button half-way between its light and dark colors.
+ */
+async function settleStyles(page: Page) {
+  await page.mouse.move(0, 0);
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)))),
+  );
+}
+
 /** Axe in light and dark mode. */
 async function expectAccessibleInBothModes(page: Page, label: string) {
   for (const mode of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+    await settleStyles(page);
     await expectAccessible(page, `${label} (${mode})`);
   }
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
