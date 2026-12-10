@@ -14,6 +14,7 @@ import {
 import { buttonClass, inputClass } from "./fields";
 import { Menu, MenuHeading } from "./menu";
 import { StatusLozenge } from "./status-lozenge";
+import { newRequestKey } from "@/components/request-key";
 
 export type StatusMove = {
   toStatusId: string;
@@ -56,7 +57,7 @@ export function StatusField({
         shownStatusId: status.id,
         toStatusId: target.toStatusId,
         resolutionId,
-        requestKey: crypto.randomUUID(),
+        requestKey: newRequestKey(),
       });
       if (!result.ok) {
         setMessage(result.message);

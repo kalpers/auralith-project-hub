@@ -25,6 +25,7 @@ import { loadEmoji, searchEmoji } from "../editor/emoji";
 import { buttonClass, Empty, inputClass } from "../fields";
 import { FieldMessage, leftOutMessage, type Message } from "../item-fields";
 import { RichText } from "../rich-text";
+import { newRequestKey } from "@/components/request-key";
 
 type Context = {
   itemId: string;
@@ -69,7 +70,7 @@ function CommentComposer({
   const router = useRouter();
   const [draft, setDraft] = useState<JSONContent | null>(null);
   const [round, setRound] = useState(0);
-  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const [requestKey, setRequestKey] = useState(() => newRequestKey());
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<Message>(null);
   const empty = draft === null ? !start : isEmptyDoc(draft);
@@ -90,7 +91,7 @@ function CommentComposer({
       setMessage(leftOutMessage(result.value.imagesLeftOut));
       setDraft(null);
       setRound((value) => value + 1);
-      setRequestKey(crypto.randomUUID());
+      setRequestKey(newRequestKey());
       router.refresh();
       onDone?.();
     } finally {

@@ -25,6 +25,7 @@ import { Badge, buttonClass, inputClass } from "./fields";
 import { PriorityLabel, TypeIcon } from "./item-icons";
 import { PersonPicker } from "./person-picker";
 import { RichText } from "./rich-text";
+import { newRequestKey } from "@/components/request-key";
 
 export type Message = { kind: "error" | "conflict"; text: string } | null;
 
@@ -951,7 +952,7 @@ export function SprintField({
         itemIds: [itemId],
         sprintId: sprintId || null,
         position: null,
-        requestKey: crypto.randomUUID(),
+        requestKey: newRequestKey(),
       });
       const problem = !result.ok ? result.message : result.value.outcome === "refused" ? result.value.message : null;
       setMessage(problem ? { kind: "error", text: problem } : null);

@@ -53,6 +53,7 @@ import { LocalTime } from "./local-time";
 import { Menu, MenuDivider, MenuHeading } from "./menu";
 import { SavedQuickFilters } from "./saved-quick-filters";
 import { StatusLozenge } from "./status-lozenge";
+import { newRequestKey } from "@/components/request-key";
 
 type Card = BoardData["cards"][number];
 type Column = BoardData["columns"][number];
@@ -224,7 +225,7 @@ export function BoardView({ board, view }: { board: BoardData; view: View }) {
       shownStatusId: card.statusId,
       toStatusId,
       position,
-      requestKey: crypto.randomUUID(),
+      requestKey: newRequestKey(),
     });
     if (!result.ok || result.value.outcome === "refused") {
       setCards(before);

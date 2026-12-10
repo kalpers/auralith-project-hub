@@ -23,6 +23,7 @@ import type { ShownWorkLog } from "@/modules/time-tracking/work-logs";
 import { DateText, formatTime } from "./dates";
 import { buttonClass, Empty, inputClass } from "./fields";
 import { FieldMessage, type Message } from "./item-fields";
+import { newRequestKey } from "@/components/request-key";
 
 export type ItemTime = TimeSummary & {
   storedRemaining: number | null;
@@ -89,7 +90,7 @@ function LogWorkForm({ itemId, onDone }: { itemId: string; onDone: () => void })
   const [note, setNote] = useState("");
   const [choice, setChoice] = useState<RemainingChoice["kind"]>("reduce");
   const [setTo, setSetTo] = useState("");
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey] = useState(() => newRequestKey());
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<Message>(null);
   const minutes = parseDuration(time);

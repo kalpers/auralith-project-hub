@@ -7,6 +7,7 @@ import { inputClass } from "@/components/fields";
 import { SubmitButton } from "@/components/submit-button";
 import type { FieldType } from "@/modules/fields/field-rules";
 import type { BulkChange } from "@/modules/filters/saved-filter-rules";
+import { newRequestKey } from "@/components/request-key";
 
 type Named = { id: string; name: string };
 
@@ -51,7 +52,7 @@ export function BulkEditForm({
   selection: { itemIds: string[]; text: string; filterId: string | null };
 }) {
   const [state, run, pending] = useActionState(startBulkEditAction, { status: "idle" });
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey] = useState(() => newRequestKey());
   const [on, setOn] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, unknown>>({});
   const ids = useId();

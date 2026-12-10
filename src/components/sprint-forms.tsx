@@ -16,6 +16,7 @@ import {
 
 import { formatDay } from "./dates";
 import { buttonClass, inputClass } from "./fields";
+import { newRequestKey } from "@/components/request-key";
 
 export type SprintDetails = { name: string; goal: string; startDate: string | null; endDate: string | null };
 
@@ -180,7 +181,7 @@ export function CompleteSprintPanel({ sprint, onCancel }: { sprint: ActiveSprint
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey] = useState(() => newRequestKey());
   useEffect(() => {
     document.getElementById(`${id}-heading`)?.focus();
   }, [id]);

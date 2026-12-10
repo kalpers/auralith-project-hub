@@ -47,6 +47,7 @@ import { Menu, MenuDivider, MenuHeading } from "./menu";
 import { SavedQuickFilters } from "./saved-quick-filters";
 import { CompleteSprintPanel, SprintDetailsPanel, sprintMessage, type SprintDetails } from "./sprint-forms";
 import { StatusLozenge } from "./status-lozenge";
+import { newRequestKey } from "@/components/request-key";
 
 type Row = BacklogRow;
 type Sprint = BacklogData["sprints"][number];
@@ -211,7 +212,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
       itemIds: ids,
       sprintId: scrum && section !== BACKLOG ? section : null,
       position,
-      requestKey: crypto.randomUUID(),
+      requestKey: newRequestKey(),
     });
     const problem = sprintMessage(result);
     if (problem) {
@@ -247,7 +248,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
       shownStatusId: row.statusId,
       toStatusId: (target ?? statuses[0])?.id ?? row.statusId,
       position: null,
-      requestKey: crypto.randomUUID(),
+      requestKey: newRequestKey(),
     });
     if (!result.ok || result.value.outcome === "refused") {
       const text = result.ok ? (result.value.outcome === "refused" ? result.value.message : "") : result.message;
@@ -364,7 +365,7 @@ export function BacklogView({ backlog, view }: { backlog: BacklogData; view: Vie
                               sprintId: section.id,
                               version: section.sprint!.version,
                               details,
-                              requestKey: crypto.randomUUID(),
+                              requestKey: newRequestKey(),
                             })
                           : updateSprintAction({ sprintId: section.id, version: section.sprint!.version, details }),
                       )
@@ -1037,7 +1038,7 @@ function InlineCreate({
   const [summary, setSummary] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const [requestKey, setRequestKey] = useState(() => newRequestKey());
   const id = useId();
   if (!open) {
     return (
@@ -1061,7 +1062,7 @@ function InlineCreate({
             }
             setProblem(null);
             setSummary("");
-            setRequestKey(crypto.randomUUID());
+            setRequestKey(newRequestKey());
             router.refresh();
           })
           .finally(() => setPending(false));
