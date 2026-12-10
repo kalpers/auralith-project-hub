@@ -1,6 +1,6 @@
 {
   "name": "auralith-project-hub",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Self-hosted work tracking",
   "private": true,
   "license": "AGPL-3.0-only",
@@ -13,6 +13,7 @@
     "predev:network": "npm run db:migrate",
     "dev:network": "tsx src/cli/dev-network.ts",
     "build": "next build",
+    "build:tools": "esbuild src/cli/migrate.ts src/cli/db-roles.ts src/db/seed.ts src/cli/create-admin.ts src/cli/recover-admin.ts src/cli/backup.ts --bundle --platform=node --format=cjs --target=node26 --outdir=dist/tools --entry-names=[name] --out-extension:.js=.cjs --log-level=warning",
     "prestart": "npm run db:migrate",
     "start": "next start -H 127.0.0.1 -p 3200",
     "lint": "eslint .",
@@ -21,6 +22,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
+    "test:release": "playwright test --config tests/release/playwright.config.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate && tsx src/cli/db-roles.ts",
     "db:roles": "tsx src/cli/db-roles.ts",
@@ -32,6 +34,7 @@
     "backup": "tsx src/cli/backup.ts take",
     "backup:verify": "tsx src/cli/backup.ts verify",
     "backup:restore": "tsx src/cli/backup.ts restore",
+    "licenses": "tsx src/cli/licenses.ts",
     "load:data": "tsx tests/load/make-data.ts",
     "load": "tsx tests/load/run-load.ts"
   },

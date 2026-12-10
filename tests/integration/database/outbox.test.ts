@@ -114,6 +114,16 @@ it("takes over an expired lease, and refuses the old holder's result", async () 
   expect(await recordResult(getDatabase(), current!, { delivered: true })).toBe(true);
 });
 
+it("takes over an expired lease before newer waiting events, so a backlog never strands it (Phase 21)", async () => {
+  const crashed = await send();
+  await claimNextEvent(getDatabase());
+  await change(crashed, { leaseExpiresAt: past });
+  const waiting = await Promise.all(Array.from({ length: 3 }, send));
+  expect(await claimNextEvent(getDatabase())).toMatchObject({ id: crashed, attempts: 2 });
+  const next = await claimNextEvent(getDatabase());
+  expect(waiting).toContain(next!.id);
+});
+
 it("retries a failure later, then keeps it as failed", async () => {
   const id = await send();
   const fail = async () => {

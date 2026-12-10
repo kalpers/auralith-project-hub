@@ -1,0 +1,159 @@
+# Production stack (Phase 22 D4). See docs/Install-Docker.md, and docs/Install-AWS.md for EC2 with
+# RDS and S3. Settings come from deploy/.env (copy .env.example). From this folder:
+#   docker compose --profile database up -d     everything on one server
+#   docker compose up -d                        with your own PostgreSQL, such as RDS
+#   docker compose run --rm tools               the admin and backup commands
+# Exactly one web process runs (README 3): never scale `web`. `migrate` and `tools` are the
+# command-line tools, which run once and stop.
+
+name: auralith_projects
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# What the app reads (src/config/env.ts). Each service lists what it needs, so the web process
+# never sees the schema owner's password or the database superuser's.
+x-app-settings: &app-settings
+  APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL in deploy/.env}
+  APP_SECRET: ${APP_SECRET:?Set APP_SECRET in deploy/.env}
+  DATABASE_URL: postgresql://${RUNTIME_ROLE:-auralith_projects_runtime}:${RUNTIME_PASSWORD:?Set RUNTIME_PASSWORD in deploy/.env}@${DATABASE_HOST:-postgres}:${DATABASE_PORT:-5432}/${DATABASE_NAME:-auralith_projects}${DATABASE_OPTIONS:-}
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  FILE_STORAGE: ${FILE_STORAGE:-disk}
+  FILE_DIRECTORY: /data/files
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  CLAMAV_HOST: ${CLAMAV_HOST:-}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+
+x-owner-settings: &owner-settings
+  <<: *app-settings
+  MIGRATION_DATABASE_URL: postgresql://${OWNER_ROLE:-auralith_projects_owner}:${OWNER_PASSWORD:?Set OWNER_PASSWORD in deploy/.env}@${DATABASE_HOST:-postgres}:${DATABASE_PORT:-5432}/${DATABASE_NAME:-auralith_projects}${DATABASE_OPTIONS:-}
+
+x-app: &app
+  image: ${IMAGE:-ghcr.io/kalpers/auralith-project-hub:latest}
+  build:
+    context: ..
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+services:
+  # Only with --profile database. RDS or another PostgreSQL 17 takes its place otherwise.
+  postgres:
+    profiles: [database]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      # The container's superuser. The app never uses it: the first start makes the schema owner,
+      # without superuser (docs/Backups.md), and its database.
+      POSTGRES_USER: postgres
+      # Optional here so installs without this profile can leave it empty. The image refuses to
+      # make a database without it.
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-}
+      OWNER_ROLE: ${OWNER_ROLE:-auralith_projects_owner}
+      OWNER_PASSWORD: ${OWNER_PASSWORD}
+      DATABASE_NAME: ${DATABASE_NAME:-auralith_projects}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d $$DATABASE_NAME"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    logging: *logging
+
+  # Migrations, the runtime role and the organization, as the schema owner, before every start.
+  migrate:
+    <<: *app
+    command: ["node", "tools/run.mjs", "setup"]
+    restart: "no"
+    environment: *owner-settings
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    environment: *app-settings
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    volumes:
+      - files:/data/files
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # TLS and certificates (README 11). Only this listens outside the stack.
+  proxy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in deploy/.env}
+      CADDY_TLS: ${CADDY_TLS:?Set CADDY_TLS in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
+
+  # docker compose run --rm tools <command>. Never started by `up`.
+  tools:
+    <<: *app
+    profiles: [tools]
+    entrypoint: ["node", "tools/run.mjs"]
+    command: []
+    restart: "no"
+    environment: *owner-settings
+    healthcheck:
+      disable: true
+    volumes:
+      - files:/data/files
+      - ${BACKUP_DIRECTORY:-./backups}:/backups
+
+  # Only with --profile clamav: about 3 GB of memory (Phase 22 D7). Set CLAMAV_HOST=clamav.
+  clamav:
+    profiles: [clamav]
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    environment:
+      # At least the largest upload allowed (Administration > Files; 100 MB at first).
+      CLAMD_CONF_StreamMaxLength: ${CLAMAV_STREAM_MAX_LENGTH:-100M}
+    volumes:
+      - clamav_data:/var/lib/clamav
+    logging: *logging
+
+volumes:
+  postgres_data:
+  files:
+  caddy_data:
+  caddy_config:
+  clamav_data:

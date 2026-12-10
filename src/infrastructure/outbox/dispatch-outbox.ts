@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Database } from "@/db";
@@ -56,18 +56,20 @@ export async function claimNextEvent(
       .set({ status: "failed", lastErrorCode: "lease_expired", ...noLease })
       .where(and(expired, gte(outboxEvents.attempts, MAX_DELIVERY_ATTEMPTS)));
 
-    const [due] = await tx
-      .select({ id: outboxEvents.id })
-      .from(outboxEvents)
-      .where(
-        or(
-          and(wanted, eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)),
-          and(expired, lt(outboxEvents.attempts, MAX_DELIVERY_ATTEMPTS)),
-        ),
-      )
-      .orderBy(asc(outboxEvents.availableAt))
-      .limit(1)
-      .for("update", { skipLocked: true });
+    // Two lookups, not one with OR: each walks the (status, available_at) index, where the OR made
+    // PostgreSQL scan and sort the whole table on every claim (Phase 21 load test). Expired leases
+    // first: they are few, and a crashed delivery shouldn't wait behind a backlog.
+    const next = (where: ReturnType<typeof and>) =>
+      tx
+        .select({ id: outboxEvents.id })
+        .from(outboxEvents)
+        .where(where)
+        .orderBy(asc(outboxEvents.availableAt))
+        .limit(1)
+        .for("update", { skipLocked: true });
+    const [retaken] = await next(and(expired, lt(outboxEvents.attempts, MAX_DELIVERY_ATTEMPTS)));
+    const due =
+      retaken ?? (await next(and(wanted, eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now))))[0];
     if (!due) return undefined;
 
     const leaseToken = crypto.randomUUID();

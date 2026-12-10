@@ -398,9 +398,9 @@ async function run(db: Database): Promise<void> {
   }
 
   const actors = new Map<string, Actor>();
-  actors.set("kneale", await actorFor(db, lead));
+  actors.set("admin", await actorFor(db, lead));
   for (const [key, row] of peopleByKey) actors.set(key, await actorFor(db, row));
-  const knealeActor = actors.get("kneale")!;
+  const adminActor = actors.get("admin")!;
 
   const typeRows = await db.select().from(itemTypes).where(eq(itemTypes.organizationId, organization.id));
   const typeIdByBuiltIn = new Map(typeRows.filter((row) => row.builtIn).map((row) => [row.builtIn as string, row.id]));
@@ -414,7 +414,7 @@ async function run(db: Database): Promise<void> {
 
   const componentIds = new Map<string, string>();
   for (const component of COMPONENTS) {
-    const { componentId } = await createComponent(db, knealeActor, {
+    const { componentId } = await createComponent(db, adminActor, {
       projectId: project.id,
       details: { name: component.name, description: component.description, defaultAssigneeUserId: null },
     });
@@ -454,15 +454,15 @@ async function run(db: Database): Promise<void> {
     const phases = phaseNumbers.map((number) => PHASES.find((phase) => phase.number === number)!);
     const label = phases.map((phase) => phase.name).join(" & ");
 
-    const { sprintId } = await createSprint(db, knealeActor, { projectId: project.id, name: `Sprint ${groupIndex + 1}` });
-    await startSprint(db, knealeActor, {
+    const { sprintId } = await createSprint(db, adminActor, { projectId: project.id, name: `Sprint ${groupIndex + 1}` });
+    await startSprint(db, adminActor, {
       sprintId,
       expectedVersion: 1,
       details: { name: `Sprint ${groupIndex + 1}`, goal: label, startDate: range.start, endDate: range.end },
       requestKey: randomUUID(),
     });
 
-    const { versionId } = await createVersion(db, knealeActor, {
+    const { versionId } = await createVersion(db, adminActor, {
       projectId: project.id,
       details: {
         name: `v0.${groupIndex + 1}`,
@@ -483,13 +483,13 @@ async function run(db: Database): Promise<void> {
       allBuilt.push(...built);
     }
 
-    await completeSprint(db, knealeActor, {
+    await completeSprint(db, adminActor, {
       sprintId,
       expectedVersion: 2,
       destination: { kind: "backlog" },
       requestKey: randomUUID(),
     });
-    await releaseVersion(db, knealeActor, {
+    await releaseVersion(db, adminActor, {
       versionId,
       expectedVersion: 1,
       releaseDate: range.end,
@@ -506,11 +506,11 @@ async function run(db: Database): Promise<void> {
   // completed work through Phase 18, so it intentionally has no active sprint.
   if (ACTIVE_PHASE !== null && ACTIVE_START !== null && ACTIVE_END !== null) {
     const activePhase = PHASES.find((phase) => phase.number === ACTIVE_PHASE)!;
-    const { sprintId: activeSprintId } = await createSprint(db, knealeActor, {
+    const { sprintId: activeSprintId } = await createSprint(db, adminActor, {
       projectId: project.id,
       name: `Sprint ${COMPLETED_SPRINT_GROUPS.length + 1}`,
     });
-    await startSprint(db, knealeActor, {
+    await startSprint(db, adminActor, {
       sprintId: activeSprintId,
       expectedVersion: 1,
       details: {
@@ -521,7 +521,7 @@ async function run(db: Database): Promise<void> {
       },
       requestKey: randomUUID(),
     });
-    const { versionId: nextVersionId } = await createVersion(db, knealeActor, {
+    const { versionId: nextVersionId } = await createVersion(db, adminActor, {
       projectId: project.id,
       details: { name: "Next", description: "Work planned after the current sprint.", startDate: null, releaseDate: null },
     });
@@ -559,7 +559,7 @@ async function run(db: Database): Promise<void> {
   logger.info("Comments and time logs added");
 
   // A starter dashboard for the project.
-  const dashboardId = await createDashboard(db, knealeActor, {
+  const dashboardId = await createDashboard(db, adminActor, {
     name: `${PROJECT_NAME} overview`,
     description: "Sprint health, status mix and recent activity.",
     layout: 3,
@@ -572,7 +572,7 @@ async function run(db: Database): Promise<void> {
     { type: "assigned-to-me", settings: {} },
   ];
   for (const gadget of gadgets) {
-    await addGadget(db, knealeActor, { dashboardId, type: gadget.type, settings: gadget.settings, expectedVersion: dashboardVersion });
+    await addGadget(db, adminActor, { dashboardId, type: gadget.type, settings: gadget.settings, expectedVersion: dashboardVersion });
     dashboardVersion += 1;
   }
 

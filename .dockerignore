@@ -1,0 +1,22 @@
+# Never in the build context (Phase 22 D1): secrets, local data, history and build output. Tests stay:
+# next build type-checks the unit tests beside the code, and only the build stage sees them.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.local/
+.git/
+.github/
+.claude/
+.next/
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+backups/
+*.log
+*.tsbuildinfo

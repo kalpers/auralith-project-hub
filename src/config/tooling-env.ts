@@ -31,6 +31,14 @@ export function devNetworkProcessEnv(baseUrl: string): NodeJS.ProcessEnv {
   return { ...process.env, APP_BASE_URL: baseUrl };
 }
 
+/**
+ * The Docker build sets BUILD_STANDALONE=true for a self-contained server (Phase 22 D1). Other
+ * builds keep the usual output, because `next start` refuses standalone builds.
+ */
+export function buildOutput(): "standalone" | undefined {
+  return process.env.BUILD_STANDALONE === "true" ? "standalone" : undefined;
+}
+
 export function isCi(): boolean {
   return Boolean(process.env.CI);
 }
@@ -69,10 +77,19 @@ export function requireTestMigrationDatabaseUrl(): string {
   return url;
 }
 
+/**
+ * Said when the owner's URL is missing. `npm start` migrates first (Phase 21), so it needs the URL
+ * too, unless migrations run separately (Phase 22 D3).
+ */
+export const MISSING_MIGRATION_URL =
+  "MIGRATION_DATABASE_URL is not set. Migrations, backups and admin commands run as the schema owner, " +
+  "and npm start migrates before it starts. Set it to the owner's URL (see .env.example), or migrate " +
+  "separately with npm run db:migrate and start the server with npx next start -H 127.0.0.1 -p 3200.";
+
 /** The role that owns the schema, for migrations and db:roles (Phase 1 D5, D6). */
 export function requireMigrationDatabaseUrl(): string {
   const url = getEnv().MIGRATION_DATABASE_URL;
-  if (!url) throw new Error("MIGRATION_DATABASE_URL is not set");
+  if (!url) throw new Error(MISSING_MIGRATION_URL);
   return url;
 }
 

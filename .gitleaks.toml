@@ -1,0 +1,19 @@
+# Secrets scan settings (Phase 22 D14). Run:
+#   docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0 git /repo --redact
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secrets"
+paths = [
+  # A public list of common passwords that sign-up refuses (Phase 2). Not credentials.
+  '''src/modules/auth/data/common-passwords\.json''',
+]
+regexes = [
+  # CI's throwaway APP_SECRET, base64 of "ci-only-secret-not-used-anywhere-else".
+  '''Y2ktb25seS1zZWNyZXQtbm90LXVzZWQtYW55d2hlcmUtZWxzZQ==''',
+  # The Dockerfile's build-time placeholder, "build-time-placeholder-never-used-at-runtime".
+  '''YnVpbGQtdGltZS1wbGFjZWhvbGRlci1uZXZlci11c2VkLWF0LXJ1bnRpbWU=''',
+  # The release stack test's, "release-stack-test-only-secret-never-used-elsewhere".
+  '''cmVsZWFzZS1zdGFjay10ZXN0LW9ubHktc2VjcmV0LW5ldmVyLXVzZWQtZWxzZXdoZXJl''',
+]

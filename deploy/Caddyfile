@@ -1,0 +1,19 @@
+# TLS in front of the web process (Phase 22 C2). SITE_ADDRESS is the host name people open, such
+# as projects.example.com. CADDY_TLS is the email address for Let's Encrypt notices, or `internal`
+# for Caddy's own certificate authority (tests, or a network with its own trust).
+{
+	admin off
+}
+
+{$SITE_ADDRESS} {
+	tls {$CADDY_TLS}
+
+	# One web process (README 3). Live updates are server-sent events, which Caddy passes on
+	# unbuffered. Caddy sets X-Forwarded-For itself, so TRUSTED_PROXY_HOPS is 1.
+	reverse_proxy web:3200
+
+	log {
+		output stdout
+		format json
+	}
+}

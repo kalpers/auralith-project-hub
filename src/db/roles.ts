@@ -68,13 +68,22 @@ export async function applyRoles(ownerUrl: string, runtimeUrl: string): Promise<
         await tx.unsafe(statement);
       };
 
-      const [existing] = await tx<{ superuser: boolean }[]>`
-        select rolsuper as superuser from pg_roles where rolname = ${runtimeRole}`;
+      const [existing] = await tx<{ superuser: boolean; elevated: boolean }[]>`
+        select rolsuper as superuser, (rolcreatedb or rolreplication or rolbypassrls) as elevated
+        from pg_roles where rolname = ${runtimeRole}`;
       if (existing?.superuser) throw new Error("The runtime role must not be a superuser");
-      const options = "login nosuperuser nocreatedb nocreaterole noreplication nobypassrls noinherit";
+      // Only a role holding SUPERUSER, CREATEDB, REPLICATION or BYPASSRLS may name that attribute,
+      // even to turn it off, and production owners hold none (Phase 22). So an update names only
+      // what an owner with CREATEROLE may set, and refuses a role a superuser gave more.
+      if (existing?.elevated) {
+        throw new Error("The runtime role must not have CREATEDB, REPLICATION or BYPASSRLS; a superuser must remove them");
+      }
       const verifier = scramVerifier(password);
-      if (existing) await run(`alter role %I with ${options} password %L`, runtimeRole, verifier);
-      else await run(`create role %I with ${options} password %L`, runtimeRole, verifier);
+      if (existing) await run("alter role %I with login nocreaterole noinherit password %L", runtimeRole, verifier);
+      else {
+        const options = "login nosuperuser nocreatedb nocreaterole noreplication nobypassrls noinherit";
+        await run(`create role %I with ${options} password %L`, runtimeRole, verifier);
+      }
 
       await run("grant connect on database %I to %I", database, runtimeRole);
       await run("revoke create on database %I from %I", database, runtimeRole);

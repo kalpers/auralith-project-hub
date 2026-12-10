@@ -1,0 +1,4 @@
+# Files Linux containers read straight from a checkout keep LF on every system (Phase 22).
+*.sh text eol=lf
+deploy/** text eol=lf
+Dockerfile text eol=lf

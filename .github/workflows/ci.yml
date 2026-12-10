@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs everything here before it publishes an image (Phase 22 D10).
+  workflow_call:
 
 permissions:
   contents: read
@@ -44,6 +46,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --omit=dev
+      - name: Shipped licenses are allowed and the notices are current (Phase 22 D14)
+        run: |
+          npm run licenses
+          git diff --exit-code -- THIRD-PARTY-NOTICES.md
       - run: npm run lint
       - run: npm run typecheck
       - name: Migrations match the schema
@@ -66,3 +72,49 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  # Phase 22 D18: the image, Caddy over HTTPS, migrations, tools, files, live updates through the
+  # proxy, and a backup restored into a fresh stack.
+  production-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build the image
+        run: docker build -t auralith-project-hub:release-test .
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:release
+      - name: Stack logs
+        if: failure()
+        run: docker compose --file deploy/compose.yml --env-file tests/release/release.env --profile database logs --no-color
+      - name: Scan the image (reported, not failing the build)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.65.0
+          image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress
+          auralith-project-hub:release-test
+
+  # Contributions are signed off under the Developer Certificate of Origin (Phase 22 D13).
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Every commit is signed off (git commit -s)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if ! git show -s --format=%B "$commit" | grep -q '^Signed-off-by: '; then
+              echo "::error::Commit $commit has no Signed-off-by line. See CONTRIBUTING.md."
+              missing=1
+            fi
+          done
+          exit $missing

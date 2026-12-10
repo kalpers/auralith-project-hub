@@ -7,6 +7,13 @@ node_modules/
 /next-env.d.ts
 *.tsbuildinfo
 
+# Bundled command-line tools (npm run build:tools) and the image's notices
+/dist/
+/THIRD-PARTY-NOTICES.image.md
+
+# Production backups taken into the deploy folder
+/deploy/backups/
+
 # Test output
 /coverage/
 /playwright-report/

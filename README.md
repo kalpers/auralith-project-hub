@@ -1,6 +1,6 @@
 # Auralith Project Hub
 
-Auralith Project Hub (working name) is a self-hosted, open source place for teams to plan and track work. Work items live in projects, projects belong to Strategic Business Units (SBUs), and teams move items through workflows on boards, backlogs and sprints. It is the sister product of Auralith Knowledge Hub.
+Auralith Project Hub is a self-hosted, open source place for teams to plan and track work. Work items live in projects, projects belong to Strategic Business Units (SBUs), and teams move items through workflows on boards, backlogs and sprints. It is the sister product of Auralith Knowledge Hub.
 
 **Status: approved by the owner, 2026-12-02.**
 
@@ -27,21 +27,23 @@ This file is the architecture contract. `docs/Feature-Walkthrough.md` holds the 
 | Search | PostgreSQL full-text search and the filter language compiled to SQL |
 | Files | `FileStorageService` with local disk and S3 adapters |
 | Tests | Vitest, real PostgreSQL integration tests, Playwright |
-| Packaging | npm, Docker Compose |
+| Packaging | npm, a Docker image, Docker Compose |
+| TLS in production | Caddy as the bundled reverse proxy, replaceable by your own proxy or a load balancer (Phase 22 C2) |
 
 No Redis, Elasticsearch, message broker, second database or separate API server without an approved change.
 
 ## 3. Processes
 
 ```text
-Browser --HTTPS (pages, actions)--> Web process (Next.js) ------> PostgreSQL
-   ^                                   |   ^                         |
-   |                                   |   +--- LISTEN/NOTIFY -------+
-   +------- server-sent events --------+
-                                       +--> FileStorageService (disk or S3)
+Browser --HTTPS--> Proxy (Caddy, TLS) --HTTP (pages, actions)--> Web process (Next.js) ------> PostgreSQL
+   ^                                                               |   ^                         |
+   |                                                               |   +--- LISTEN/NOTIFY -------+
+   +------------------- server-sent events, through the proxy -----+
+                                                                   +--> FileStorageService (disk or S3)
 ```
 
 - One repository and one npm package. Exactly one web process runs. The outbox worker and scheduled jobs (reminders, trash purge, bulk jobs) run inside it.
+- In production the proxy only ends TLS and passes requests on; it holds no application logic. Migrations and the admin and backup commands run as one-shot containers of the same image, which stop when done; they are the command-line tools, not a second server (Phase 22 C3).
 - A change commits, then `NOTIFY` names the project and item. The web process rechecks each listening browser's access before sending it anything. A browser that loses access gets no further events and its stream closes.
 - Events carry only IDs and a change type. The browser fetches the new state through the normal, authorized read path.
 
@@ -130,3 +132,12 @@ npm run dev           # http://127.0.0.1:3200
 ```
 
 `admin:create` prints a one-time link for setting the first administrator's password. `npm run admin:recover` makes a new one for an existing administrator. Email stays off until the `SMTP_` settings are filled in; administrators then hand links over instead.
+
+Local setup serves plain HTTP on loopback, with no proxy. Production puts Caddy in front for HTTPS (section 12).
+
+## 12. Installing
+
+- `docs/Install-Docker.md`: one server with Docker Compose (`deploy/compose.yml`): the published image or one built from source, Caddy with automatic certificates, migrations before each start, PostgreSQL 17 and files on volumes.
+- `docs/Install-AWS.md`: the same stack on EC2, with RDS and S3.
+- `docs/Backups.md` and `docs/Upgrading.md`: backups, restores and new versions.
+- `CONTRIBUTING.md`: working on the code.

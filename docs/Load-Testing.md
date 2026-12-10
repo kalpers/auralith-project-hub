@@ -18,7 +18,7 @@ The tools only work on this machine's loopback address, and only on a database n
 npm run load:data
 ```
 
-This builds the data through the app's own commands, so history, search entries, audit rows and notifications are what the app itself writes. Only the people and their SBU memberships are written directly. It takes BUILD_TIME:
+This builds the data through the app's own commands, so history, search entries, audit rows and notifications are what the app itself writes. Only the people and their SBU memberships are written directly. It takes about four hours on a developer machine, most of it the items (about 80 minutes) and comments (about 70 minutes):
 
 | What | How many |
 |---|---|

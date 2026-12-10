@@ -76,6 +76,49 @@ Then:
 - **Delete old backups** on a schedule you choose, such as daily ones for 30 days and monthly ones for a year.
 - **Test a restore every quarter** into a scratch database and file store, then open a few items and files.
 
+## With Docker Compose
+
+An installation from `docs/Install-Docker.md` runs the same commands through the `tools` service. The image already has the PostgreSQL 17 client tools. Backups go to `BACKUP_DIRECTORY` on the server (`deploy/backups` unless you change it), which the container sees as `/backups`. Make that folder once, owned by the image's user (1000):
+
+```
+cd deploy
+mkdir -p backups && sudo chown 1000:1000 backups
+docker compose run --rm tools backup --to /backups/$(date +%F)
+docker compose run --rm tools backup-verify --from /backups/$(date +%F)
+```
+
+To restore onto a new server, or after losing the volumes:
+
+1. Copy `deploy/.env` with the original `APP_SECRET`, and the backup folder into `BACKUP_DIRECTORY`.
+2. Start only the database, which a new volume creates empty: `docker compose --profile database up -d --wait postgres`. With RDS, create the empty database as `docs/Install-AWS.md` describes.
+3. `docker compose run --rm tools backup-restore --from /backups/2026-12-09`
+4. `docker compose --profile database up -d`. The `migrate` service applies any newer migrations before the web process starts.
+
+A daily systemd timer, as root on the server (change `/srv/auralith` to where the repository or `deploy` folder is):
+
+```
+# /etc/systemd/system/auralith-backup.service
+[Unit]
+Description=Auralith Project Hub backup
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/auralith/deploy
+ExecStart=/bin/sh -c 'docker compose run --rm tools backup --to /backups/$(date +%%F)'
+
+# /etc/systemd/system/auralith-backup.timer
+[Unit]
+Description=Daily Auralith Project Hub backup
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
+Then `sudo systemctl enable --now auralith-backup.timer`. The advice in "Running it every day" still applies: copy backups off the server, encrypt them and delete old ones.
+
+On AWS, RDS automated snapshots and S3 versioning are worth having too, but they don't replace this backup: only this one keeps the database and the files consistent with each other.
+
 ## What a backup keeps that the app has removed
 
 Backups keep their contents for as long as you keep the backups. An item purged from the trash, a deleted project, a removed attachment and a removed comment all stay in the backups taken before their removal, until those backups are deleted. If something must be gone everywhere, delete or rewrite the older backups too.
