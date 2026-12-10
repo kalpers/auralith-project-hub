@@ -1,4 +1,4 @@
-import { Archive, Bell, IdCard, Building2, FolderKanban, Gauge, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
+import { Archive, ArrowUpDown, CircleCheck, Link2, ScrollText, Bell, IdCard, Building2, FolderKanban, Gauge, ListPlus, Settings, Shapes, UserRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { COUNTED } from "@/modules/notifications/notification-rules";
@@ -27,6 +27,10 @@ const ICONS = {
   "/admin/groups": UsersRound,
   "/admin/item-types": Shapes,
   "/admin/fields": ListPlus,
+  "/admin/priorities": ArrowUpDown,
+  "/admin/resolutions": CircleCheck,
+  "/admin/link-types": Link2,
+  "/admin/audit": ScrollText,
   "/admin/archived-projects": Archive,
   "/admin/settings": Settings,
 };

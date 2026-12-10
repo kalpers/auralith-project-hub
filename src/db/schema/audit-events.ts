@@ -32,6 +32,8 @@ export const auditEvents = pgTable(
     ),
     index("audit_events_organization_time_index").on(table.organizationId, table.occurredAt),
     index("audit_events_sbu_time_index").on(table.sbuId, table.occurredAt),
+    index("audit_events_actor_time_index").on(table.organizationId, table.actorUserId, table.occurredAt),
+    index("audit_events_event_time_index").on(table.organizationId, table.event, table.occurredAt),
     index("audit_events_target_index").on(table.targetType, table.targetId),
   ],
 );

@@ -177,8 +177,13 @@ export const resolutions = pgTable(
       .references(() => organizations.id),
     name: text("name").notNull(),
     rank: integer("rank").notNull(),
+    /** The resolution a move into Done gets when none is chosen. Exactly one per organization. */
+    isDefault: boolean("is_default").notNull().default(false),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    version: integer("version").notNull().default(1),
   },
   (table) => [
+    uniqueIndex("resolutions_default_unique").on(table.organizationId).where(sql`${table.isDefault}`),
     uniqueIndex("resolutions_rank_unique").on(table.organizationId, table.rank),
     uniqueIndex("resolutions_name_unique").on(table.organizationId, sql`lower(${table.name})`),
   ],

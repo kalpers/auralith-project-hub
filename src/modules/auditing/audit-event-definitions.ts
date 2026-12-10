@@ -10,6 +10,7 @@ import { FIELD_TYPES } from "@/modules/fields/field-rules";
 import { BULK_FIELD_NAMES } from "@/modules/filters/saved-filter-rules";
 import { COMPLETION_DESTINATIONS } from "@/modules/sprints/sprint-rules";
 import { ITEM_LEVELS } from "@/modules/work-items/item-rules";
+import { GLOBAL_LISTS } from "@/modules/work-items/list-rules";
 
 const none = z.strictObject({});
 const person = z.strictObject({ userId: z.uuid() });
@@ -99,6 +100,13 @@ export const auditEventDefinitions = {
     added: codes,
     removed: codes,
   }),
+  // Phase 20 D6: the global lists, by ID only.
+  "lists.created": z.strictObject({ list: z.enum(GLOBAL_LISTS) }),
+  "lists.changed": z.strictObject({ list: z.enum(GLOBAL_LISTS) }),
+  "lists.reordered": z.strictObject({ list: z.enum(GLOBAL_LISTS) }),
+  "lists.default-changed": z.strictObject({ list: z.enum(GLOBAL_LISTS) }),
+  "lists.archived": z.strictObject({ list: z.enum(GLOBAL_LISTS) }),
+  "lists.restored": z.strictObject({ list: z.enum(GLOBAL_LISTS) }),
   "item-types.created": z.strictObject({ level: z.enum(ITEM_LEVELS) }),
   "item-types.changed": none,
   "projects.item-types-changed": z.strictObject({ added: ids, removed: ids }),
@@ -205,6 +213,12 @@ export const auditEventDefinitions = {
   "imports.started": z.strictObject({ projectId: z.uuid(), rows: count }),
   "imports.completed": z.strictObject({ projectId: z.uuid(), created: count, failed: count }),
   "imports.cancelled": z.strictObject({ projectId: z.uuid(), created: count }),
+  // Phase 20 D11: the number of rows and which filters were set, never their values.
+  "auditing.exported": z.strictObject({
+    rows: count,
+    filters: z.array(z.enum(["from", "to", "kind", "actor", "target", "sbu"])).max(6),
+    scope: z.enum(["organization", "sbu"]),
+  }),
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

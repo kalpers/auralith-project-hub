@@ -180,6 +180,7 @@ export async function startBulkEditAction(_previous: ActionState, form: FormData
       validation_failed:
         "Check the changes. Changing status or sprint needs items from one project, and a value can't be used twice.",
     },
+    { person: "bulk-edit" },
   );
   if (jobId) redirect(`/bulk/${jobId}`);
   return state;
@@ -195,5 +196,9 @@ export async function cancelBulkEditAction(_previous: ActionState, form: FormDat
 
 /** Quick find (8.7, D24), from the dialog as it is typed in. */
 export async function quickFindCall(query: string) {
-  return runCall((actor) => quickFind(getDatabase(), actor, typeof query === "string" ? query.slice(0, 200) : ""));
+  return runCall(
+    (actor) => quickFind(getDatabase(), actor, typeof query === "string" ? query.slice(0, 200) : ""),
+    {},
+    { person: "search" },
+  );
 }

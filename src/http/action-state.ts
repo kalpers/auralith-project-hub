@@ -1,6 +1,6 @@
 export type ActionState =
   | { status: "idle" }
-  | { status: "failed"; message: string }
+  | { status: "failed"; message: string; code?: string }
   | {
       status: "done";
       message: string;

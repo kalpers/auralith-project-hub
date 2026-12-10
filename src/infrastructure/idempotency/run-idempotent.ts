@@ -7,11 +7,12 @@ import { AppError } from "@/infrastructure/errors/app-error";
 import type { Transaction } from "@/infrastructure/transactions/with-transaction";
 
 import { hashRequest, type JsonValue } from "./request-hash";
+import { RETENTION } from "@/infrastructure/retention";
 
 const keySchema = z.string().min(1).max(200);
 const resultSchema = z.record(z.string(), z.uuid());
 const now = sql`clock_timestamp()`;
-const expiry = sql`clock_timestamp() + interval '24 hours'`;
+const expiry = sql`clock_timestamp() + make_interval(hours => ${RETENTION.idempotencyHours})`;
 
 /**
  * Runs a command once per key, in the caller's transaction. A repeat with the same input returns

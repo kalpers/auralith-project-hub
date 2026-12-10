@@ -288,8 +288,8 @@ export async function listResolutions(tx: Transaction, organizationId: string) {
   return tx
     .select({ id: resolutions.id, name: resolutions.name, rank: resolutions.rank })
     .from(resolutions)
-    .where(eq(resolutions.organizationId, organizationId))
-    .orderBy(asc(resolutions.rank));
+    .where(and(eq(resolutions.organizationId, organizationId), isNull(resolutions.archivedAt)))
+    .orderBy(desc(resolutions.isDefault), asc(resolutions.rank));
 }
 
 const ACTIVE_JOB = ["queued", "running"] as const;

@@ -7,7 +7,7 @@ import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 import { writeHistory, type HistoryEntry } from "@/modules/work-items/history";
 
-import { DEFAULT_RESOLUTION_RANK, resolutionAfter, STATUS_MOVE_BATCH } from "./workflow-rules";
+import { resolutionAfter, STATUS_MOVE_BATCH } from "./workflow-rules";
 
 export const STATUS_MOVE_JOB = "workflows.move-statuses";
 
@@ -64,7 +64,7 @@ const moveStatuses: JobKind<Input, Cursor, Result> = {
     const [fallback] = await tx
       .select({ id: resolutions.id })
       .from(resolutions)
-      .where(and(eq(resolutions.organizationId, organizationId), eq(resolutions.rank, DEFAULT_RESOLUTION_RANK)));
+      .where(and(eq(resolutions.organizationId, organizationId), eq(resolutions.isDefault, true)));
 
     const recategorizedDone = job.recategorized.filter((id) => categories.get(id) === "done");
     const recategorizedOpen = job.recategorized.filter((id) => categories.get(id) !== "done");

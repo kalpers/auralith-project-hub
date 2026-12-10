@@ -51,6 +51,13 @@ export default async function SbuPage({ params }: { params: Promise<{ sbuId: str
       before={backLink}
       sidebar={account.permissions.includes("sbus.manage") ? "admin" : undefined}
     >
+      {may.has("sbu.view-audit") && (
+        <p>
+          <Link href={`/sbus/${sbu.id}/audit`} className="text-link">
+            Audit log of this SBU
+          </Link>
+        </p>
+      )}
       <Section title="Projects">
         {projects.length === 0 ? (
           <Empty>No projects you can open in this SBU.</Empty>

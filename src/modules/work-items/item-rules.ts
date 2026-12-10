@@ -43,7 +43,7 @@ export const TEMPLATE_TYPES: Record<ProjectTemplate, readonly BuiltInType[]> = {
   basic: ["task", "bug", "subtask"],
 };
 
-/** Seeded priorities, highest first (C4). Editing them comes with 16.2 (Phase 20). */
+/** Seeded priorities, highest first (C4). Organization admins edit them (Phase 20). */
 export const DEFAULT_PRIORITIES = ["Highest", "High", "Medium", "Low", "Lowest"] as const;
 export const DEFAULT_PRIORITY = "Medium";
 

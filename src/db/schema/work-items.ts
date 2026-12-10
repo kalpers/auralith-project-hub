@@ -90,7 +90,7 @@ export const projectItemTypes = pgTable(
   ],
 );
 
-/** Priorities, highest rank first (C4). Seeded; edited from Phase 20. */
+/** Priorities, highest rank first (C4). Seeded; edited by organization admins (Phase 20). */
 export const priorities = pgTable(
   "priorities",
   {
@@ -100,8 +100,14 @@ export const priorities = pgTable(
       .references(() => organizations.id),
     name: text("name").notNull(),
     rank: integer("rank").notNull(),
+    /** The priority a new item gets (Phase 20 D3). Exactly one per organization. */
+    isDefault: boolean("is_default").notNull().default(false),
+    /** Archived priorities stay on their items but are not offered (Phase 20 D3). */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    version: integer("version").notNull().default(1),
   },
   (table) => [
+    uniqueIndex("priorities_default_unique").on(table.organizationId).where(sql`${table.isDefault}`),
     uniqueIndex("priorities_rank_unique").on(table.organizationId, table.rank),
     uniqueIndex("priorities_name_unique").on(table.organizationId, sql`lower(${table.name})`),
   ],
@@ -256,6 +262,9 @@ export const linkTypes = pgTable(
     /** The same both ways, such as "relates to": stored with the smaller item ID first (D8). */
     symmetric: boolean("symmetric").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Archived types stay on their links but can't be used for new ones (Phase 20 D5). */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    version: integer("version").notNull().default(1),
   },
   (table) => [
     uniqueIndex("link_types_name_unique").on(table.organizationId, sql`lower(${table.name})`),

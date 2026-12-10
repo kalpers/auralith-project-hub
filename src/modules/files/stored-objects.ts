@@ -15,6 +15,9 @@ import { withTransaction, type Transaction } from "@/infrastructure/transactions
 import { detectKind, detectSize, HEAD_BYTES } from "./detect-kind";
 import { fileEventDefinitions } from "./file-events";
 
+/** How long released bytes stay in storage, for backups (Phase 20 D26). */
+export const RELEASE_DELAY_SECONDS = 24 * 60 * 60;
+
 // Storing a file's bytes, outside any transaction (Phase 11 D8), ported from the Knowledge Hub.
 // Callers authorize first and attach the object in their own transaction afterwards.
 
@@ -173,6 +176,9 @@ export async function releaseObjects(tx: Transaction, objectIds: string[]): Prom
       organizationId: object.organizationId,
       event: "files.object-released",
       payload: { key: object.key },
+      // Bytes stay a day after the last use ends, so a backup taken meanwhile still finds every
+      // object its database snapshot refers to (Phase 20 D26).
+      delaySeconds: RELEASE_DELAY_SECONDS,
     });
   }
   return released;

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { loadEnvConfig } from "@next/env";
 
 import { getEnv, parseEnv } from "./env";
@@ -74,6 +76,13 @@ export function requireMigrationDatabaseUrl(): string {
   return url;
 }
 
+/** The PostgreSQL client tool to run: from POSTGRES_BIN_DIR, or from PATH (Phase 20 C5, D24). */
+export function postgresTool(name: "pg_dump" | "pg_restore"): string {
+  const folder = getEnv().POSTGRES_BIN_DIR;
+  const file = process.platform === "win32" ? `${name}.exe` : name;
+  return folder ? path.join(folder, file) : file;
+}
+
 /** Points this process at the test database. Must run before the first getEnv(). */
 export function switchToTestDatabase(): void {
   const url = requireTestDatabaseUrl();
@@ -98,5 +107,12 @@ export function testWebProcessEnv(mode: "dev" | "start"): NodeJS.ProcessEnv {
     FILE_STORAGE: "disk",
     FILE_DIRECTORY: ".local/test-files",
     CLAMAV_HOST: "",
+    // Browser tests sign in and click far faster than a person (Phase 20 D16). Loopback only.
+    RATE_LIMITS: "off",
   };
+}
+
+/** The environment for a PostgreSQL tool: this process's, plus what the tool needs (Phase 20 D27). */
+export function toolEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return { ...process.env, ...extra };
 }

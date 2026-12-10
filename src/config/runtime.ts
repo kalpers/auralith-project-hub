@@ -1,10 +1,26 @@
 import path from "node:path";
 
-import { getEnv } from "./env";
+import { getEnv, isLoopbackUrl } from "./env";
 
 /** Auth.js reads its own address from NEXTAUTH_URL. It must match APP_BASE_URL. */
 export function configureAuthUrl(): void {
   process.env.NEXTAUTH_URL = getEnv().APP_BASE_URL;
+}
+
+/** How many proxies in front of the web process to trust for the client's address (Phase 20 D15). */
+export function trustedProxyHops(): number {
+  return getEnv().TRUSTED_PROXY_HOPS;
+}
+
+/** Off only for browser tests on loopback (Phase 20 D16). */
+export function areRateLimitsOn(): boolean {
+  return getEnv().RATE_LIMITS === "on";
+}
+
+/** True when the site is reached somewhere other than this machine and no proxy is trusted. */
+export function clientAddressMayBeForged(): boolean {
+  const env = getEnv();
+  return env.TRUSTED_PROXY_HOPS === 0 && !isLoopbackUrl(env.APP_BASE_URL);
 }
 
 export function isSecureSite(): boolean {

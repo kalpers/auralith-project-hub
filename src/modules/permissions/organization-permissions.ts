@@ -8,6 +8,10 @@ export const ORGANIZATION_PERMISSIONS = [
   "groups.manage",
   "item-types.manage",
   "fields.manage",
+  // Priorities, resolutions and link types (Phase 20 D2).
+  "lists.manage",
+  // Every audit event in the organization (Phase 20 D8).
+  "audit.view",
   // Deleting an archived project for good, without access to its items (Phase 18 C3).
   "projects.delete",
 ] as const;

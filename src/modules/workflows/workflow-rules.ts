@@ -45,10 +45,8 @@ export const RULE_PERMISSIONS = PROJECT_PERMISSIONS.filter(
 );
 export type RulePermission = (typeof RULE_PERMISSIONS)[number];
 
-/** Seeded resolutions, the default first (3.6, C5). Editing them comes with 16.2 (Phase 20). */
+/** Seeded resolutions, the default first (3.6, C5). Organization admins edit them (Phase 20). */
 export const DEFAULT_RESOLUTIONS = ["Done", "Won't do", "Duplicate", "Cannot reproduce"] as const;
-/** The resolution a move into Done gets when none is chosen (D10). */
-export const DEFAULT_RESOLUTION_RANK = 1;
 
 /**
  * A workflow as the editor, drafts and version snapshots hold it. A status's `id` is its UUID once

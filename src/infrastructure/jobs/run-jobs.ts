@@ -15,6 +15,7 @@ import {
   parseJobValue,
   type JobKinds,
 } from "./job-definitions";
+import { RETENTION } from "@/infrastructure/retention";
 
 export type ClaimedJob = { id: string; kind: string; leaseToken: string };
 
@@ -237,7 +238,7 @@ export async function deleteOldFinishedJobs(database: Database): Promise<void> {
     .where(
       and(
         inArray(backgroundJobs.status, ["succeeded", "cancelled"]),
-        sql`${backgroundJobs.finishedAt} < ${now} - interval '30 days'`,
+        sql`${backgroundJobs.finishedAt} < ${now} - make_interval(days => ${RETENTION.finishedJobDays})`,
       ),
     );
 }

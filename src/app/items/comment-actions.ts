@@ -46,7 +46,7 @@ export async function addCommentAction(input: {
     });
     refresh();
     return result;
-  }, commentMessages);
+  }, commentMessages, { person: "comment" });
 }
 
 /** Saves the author's edit; a newer save elsewhere returns the current text (D4). */

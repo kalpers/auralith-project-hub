@@ -72,6 +72,9 @@ import * as cloneItemModule from "@/workflows/clone-item";
 import * as deleteProjectModule from "@/workflows/delete-project";
 import * as exportItemsModule from "@/modules/import-export/export-items";
 import * as importCsvModule from "@/workflows/import-csv";
+import * as auditLogModule from "@/modules/auditing/audit-log";
+import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
+import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 
 import { actorFor, createUser, enableTwoStep, setRequireTwoStep } from "../../helpers/accounts";
 import { attachmentRow, parts, testDisk } from "../../helpers/files";
@@ -2258,5 +2261,89 @@ describe("Phase 17 Home and profile reads", () => {
   it("gives the same answer for a person in another organization as for a missing one", async () => {
     const missing = await outcome(() => profilesModule.getProfile(db(), actors["direct viewer"], randomUUID()));
     expect(missing).toBe("not_found");
+  });
+});
+
+describe("Phase 20 audit reads (C2, D8)", () => {
+  const organizationScope = { type: "organization" } as const;
+  const listOrganization = (actor: Actor | null) =>
+    auditLogModule.listAuditEvents(db(), actor, { scope: organizationScope, filter: {} });
+  const exportOrganization = (actor: Actor | null) =>
+    auditLogModule.exportAuditEvents(db(), actor, { scope: organizationScope, filter: {} });
+  const listSbu = (sbuId: string) => (actor: Actor | null) =>
+    auditLogModule.listAuditEvents(db(), actor, { scope: { type: "sbu", sbuId }, filter: {} });
+  const writeAbout = (itemUuid: string) =>
+    withTransaction(db(), (tx) =>
+      writeAuditEvent(tx, {
+        organizationId,
+        event: "items.deleted",
+        actor: { type: "user", userId: setterId },
+        sbuId: owningSbuId,
+        target: { type: "work_item", id: itemUuid },
+        details: { subtasks: 0 },
+      }),
+    );
+
+  it("lets only organization admins read the whole log or export it", async () => {
+    for (const person of who) {
+      const read = await outcome(() => listOrganization(actors[person]));
+      const exported = await outcome(() => exportOrganization(actors[person]));
+      if (person === "organization admin") {
+        expect([read, exported]).toEqual(["allowed", "allowed"]);
+      } else {
+        expect(read, person).not.toBe("allowed");
+        expect(exported, person).not.toBe("allowed");
+      }
+    }
+  });
+
+  it("lets only that SBU's admins read an SBU's log", async () => {
+    const missing = randomUUID();
+    for (const person of who) {
+      const owning = await outcome(() => listSbu(owningSbuId)(actors[person]));
+      const absent = await outcome(() => listSbu(missing)(actors[person]));
+      if (person === "owning SBU admin") {
+        expect(owning).toBe("allowed");
+        expect(absent).not.toBe("allowed");
+      } else if (person !== "organization admin") {
+        expect(owning, person).not.toBe("allowed");
+        // SBU names are visible to everyone (Phase 4), so a refusal here is forbidden, as for its other screens.
+        if (SIGNED_IN.includes(person)) expect(owning, person).toBe("forbidden");
+      }
+    }
+  });
+
+  it("names a restricted item, and a missing one, alike to an organization admin and an SBU admin who can't open them", async () => {
+    const gone = randomUUID();
+    await writeAbout(restrictedId);
+    await writeAbout(gone);
+    const restrictedKey = `${projectKey}-${restrictedNumber}`;
+    // A whole key: "KEY-2" is also the start of "KEY-25".
+    const wholeKey = new RegExp(`${restrictedKey}(?!\\d)`);
+    for (const [reader, listing] of [
+      ["organization admin", await listOrganization(actors["organization admin"])],
+      ["owning SBU admin", await listSbu(owningSbuId)(actors["owning SBU admin"])],
+    ] as const) {
+      const about = (id: string) => listing.entries.find((entry) => entry.target.id === id)!;
+      expect(about(restrictedId).target.label, reader).toBe(about(gone).target.label);
+      expect(about(restrictedId).target.label, reader).toBe("An item you can't open");
+      expect(JSON.stringify(listing), reader).not.toMatch(wholeKey);
+    }
+    // The export says the same.
+    const exported = await exportOrganization(actors["organization admin"]);
+    expect(exported.outcome).toBe("ok");
+    expect(exported.outcome === "ok" && exported.csv).not.toMatch(wholeKey);
+  });
+
+  it("names the item to someone who can open it, and never writes a summary or description", async () => {
+    // The owning member holds no audit permission, so ask as the module's own check does: the
+    // labels come from the same item filter as every list (itemFilter), exercised here directly.
+    const open = `${projectKey}-${itemNumber}`;
+    await writeAbout(itemId);
+    const listing = await listOrganization(actors["organization admin"]);
+    const entry = listing.entries.find((row) => row.target.id === itemId)!;
+    // An organization admin has no automatic project access, so the open item's key is hidden too.
+    expect(entry.target.label).toBe("An item you can't open");
+    expect(JSON.stringify(listing)).not.toContain(open);
   });
 });

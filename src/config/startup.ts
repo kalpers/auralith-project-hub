@@ -8,5 +8,14 @@ export async function startBackgroundWork(): Promise<void> {
     startBackgroundWorker();
     const { allowLongUploads } = await import("../infrastructure/files/long-uploads");
     allowLongUploads();
+    // Phase 20 D15: without a trusted proxy, a client reaching the site from elsewhere could choose
+    // the address its limits count against.
+    const { clientAddressMayBeForged } = await import("./runtime");
+    if (clientAddressMayBeForged()) {
+      const { logger } = await import("../infrastructure/logging/logger");
+      logger.warn(
+        "TRUSTED_PROXY_HOPS is 0 but APP_BASE_URL is not on this machine; set it to the number of proxies in front",
+      );
+    }
   }
 }

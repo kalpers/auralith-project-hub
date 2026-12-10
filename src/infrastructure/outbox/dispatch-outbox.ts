@@ -9,6 +9,7 @@ import { assertNotInTransaction, withTransaction } from "@/infrastructure/transa
 
 import { parseOutboxPayload, type OutboxDefinitions } from "./outbox-definitions";
 import { LEASE_SECONDS, MAX_DELIVERY_ATTEMPTS, retryDelaySeconds } from "./retry-policy";
+import { RETENTION } from "@/infrastructure/retention";
 
 export type OutboxDelivery = {
   /** The same on every attempt, so a handler can recognize a repeat. */
@@ -172,7 +173,7 @@ export async function deleteOldDeliveredEvents(database: Database): Promise<void
     .where(
       and(
         eq(outboxEvents.status, "delivered"),
-        sql`${outboxEvents.deliveredAt} < ${now} - interval '30 days'`,
+        sql`${outboxEvents.deliveredAt} < ${now} - make_interval(days => ${RETENTION.deliveredEventDays})`,
       ),
     );
 }

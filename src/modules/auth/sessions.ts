@@ -5,6 +5,7 @@ import { users, userSessions } from "@/db/schema";
 import type { Transaction } from "@/infrastructure/transactions/with-transaction";
 
 import { createToken, hashToken } from "./secrets";
+import { RETENTION } from "@/infrastructure/retention";
 
 export const SESSION_MAX_DAYS = 30;
 const now = sql`clock_timestamp()`;
@@ -84,6 +85,6 @@ export async function deleteOldSessions(database: Database): Promise<void> {
   await database
     .delete(userSessions)
     .where(
-      sql`least(${userSessions.endedAt}, ${userSessions.expiresAt}) < ${now} - interval '30 days'`,
+      sql`least(${userSessions.endedAt}, ${userSessions.expiresAt}) < ${now} - make_interval(days => ${RETENTION.endedSessionDays})`,
     );
 }

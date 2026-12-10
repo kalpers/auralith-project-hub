@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 
 import { createItemAction } from "@/app/items/actions";
-import { DEFAULT_PRIORITY, MAX_SUMMARY } from "@/modules/work-items/item-rules";
+import { MAX_SUMMARY } from "@/modules/work-items/item-rules";
 
 import { ActionForm } from "./action-form";
 import { CreateFormFields, type CustomField } from "./custom-fields";
@@ -73,7 +73,7 @@ export function CreateItemForm({
   /** New for each form shown, so a retried submit makes one item (D16). */
   requestKey: string;
   types: TypeOption[];
-  priorities: Option[];
+  priorities: (Option & { isDefault?: boolean })[];
   mayAssign: boolean;
   mayRestrict: boolean;
   estimateUnit: "points" | "hours";
@@ -96,7 +96,7 @@ export function CreateItemForm({
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [restrict, setRestrict] = useState(false);
   const [others, setOthers] = useState<PickedPerson[]>([]);
-  const medium = priorities.find((priority) => priority.name === DEFAULT_PRIORITY) ?? priorities[0];
+  const medium = priorities.find((priority) => priority.isDefault) ?? priorities[0];
 
   return (
     <ActionForm action={createItemAction} submit={parentLevel === "standard" ? "Create subtask" : "Create item"}>

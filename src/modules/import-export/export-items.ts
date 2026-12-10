@@ -1,8 +1,4 @@
-import { and, count, eq, gt, sql } from "drizzle-orm";
-
 import type { Database } from "@/db";
-import { auditEvents } from "@/db/schema";
-import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
@@ -10,7 +6,6 @@ import { searchForExport, type ColumnInfo, type ResultRow, type SearchInput, typ
 
 import { CSV_BOM, csvLine } from "./csv";
 
-export const EXPORTS_PER_MINUTE = 10;
 
 /** One cell as text, the value the list shows (Phase 19 D6). Dates are ISO 8601, lists use "; ". */
 export function exportCell(column: string, row: ResultRow): string {
@@ -76,25 +71,10 @@ export type ExportResult =
  * The CSV of a list as the reader sees it (17.1, Phase 19 D1 to D7): the filter's items they can
  * view, with the columns shown, the key first. Dates are ISO 8601, cells that would run as a
  * spreadsheet formula are guarded (C3), and no description, comment or file name is included (C4).
- * Ten exports a minute per person, counted from the audit log; each is audited with counts and
- * column names only.
+ * Exports are limited per person by the rate limit at the HTTP boundary (Phase 20 D13); each is
+ * audited with counts and column names only.
  */
 export async function exportItems(database: Database, actor: Actor | null, input: SearchInput): Promise<ExportResult> {
-  await withTransaction(database, async (tx) => {
-    const user = await requireUser(tx, actor);
-    const [{ recent }] = await tx
-      .select({ recent: count() })
-      .from(auditEvents)
-      .where(
-        and(
-          eq(auditEvents.organizationId, user.organizationId),
-          eq(auditEvents.actorUserId, user.id),
-          eq(auditEvents.event, "items.exported"),
-          gt(auditEvents.occurredAt, sql`now() - interval '1 minute'`),
-        ),
-      );
-    if (recent >= EXPORTS_PER_MINUTE) throw new AppError("rate_limited");
-  });
   const found = await searchForExport(database, actor, input);
   if (found.outcome !== "ok") return found;
   const columns: ColumnInfo[] = found.columns.some((column) => column.id === "key")

@@ -11,7 +11,6 @@ import { requireUser, type Actor } from "@/modules/permissions/authorize";
 import { requireItemPermission, type AuthorizedItem } from "@/modules/permissions/item-access";
 import { writeHistory, type HistoryEntry, type HistoryNotice } from "@/modules/work-items/history";
 import {
-  DEFAULT_RESOLUTION_RANK,
   findTransition,
   missingFields,
   resolutionAfter,
@@ -119,15 +118,15 @@ export async function applyTransition(
   }
 
   const known = await tx
-    .select({ id: resolutions.id, rank: resolutions.rank })
+    .select({ id: resolutions.id, isDefault: resolutions.isDefault, archived: sql<boolean>`${resolutions.archivedAt} is not null` })
     .from(resolutions)
     .where(eq(resolutions.organizationId, item.organizationId));
   if (input.resolutionId !== null) {
-    if (target.category !== "done" || !known.some((r) => r.id === input.resolutionId)) {
+    if (target.category !== "done" || !known.some((r) => r.id === input.resolutionId && !r.archived)) {
       throw new AppError("validation_failed");
     }
   }
-  const fallback = known.find((r) => r.rank === DEFAULT_RESOLUTION_RANK)!;
+  const fallback = known.find((r) => r.isDefault)!;
   const resolutionId = resolutionAfter({
     to: target.category,
     current: item.resolutionId,

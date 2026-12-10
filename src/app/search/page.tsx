@@ -1,11 +1,12 @@
 import { Filter } from "lucide-react";
 import type { Metadata } from "next";
 
-import { LinkButton } from "@/components/fields";
+import { LinkButton, Notice } from "@/components/fields";
 import { SearchScreen } from "@/components/search/search-screen";
 import { Page } from "@/components/signed-in-page";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadSearchPage } from "@/http/page-data";
+import { screenLimitWait, waitText } from "@/http/rate-limits";
 import { parseSearchAddress } from "@/http/search-address";
 
 export const metadata: Metadata = { title: "Search" };
@@ -21,6 +22,14 @@ export default async function SearchPage({
 }) {
   const { actor } = await requirePageAccount();
   const address = parseSearchAddress(await searchParams);
+  const wait = await screenLimitWait(actor, "search");
+  if (wait > 0) {
+    return (
+      <Page title="Search" width="wide">
+        <Notice kind="warning">Too many searches. Try again {waitText(wait)}.</Notice>
+      </Page>
+    );
+  }
   const data = await loadSearchPage(
     actor,
     {

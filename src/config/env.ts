@@ -29,6 +29,10 @@ function isServedFolder(directory: string): boolean {
   );
 }
 
+export function isLoopbackUrl(value: string): boolean {
+  return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname);
+}
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"], {
@@ -81,6 +85,23 @@ const envSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.coerce.number().int().min(1).max(65535).default(3310),
   ),
+  // How many proxies in front of the web process add to X-Forwarded-For (Phase 20 D15).
+  TRUSTED_PROXY_HOPS: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.coerce
+      .number({ error: "must be a whole number from 0 to 5" })
+      .int({ error: "must be a whole number from 0 to 5" })
+      .min(0, { error: "must be a whole number from 0 to 5" })
+      .max(5, { error: "must be a whole number from 0 to 5" })
+      .default(0),
+  ),
+  // Only browser tests turn limits off, and only on loopback (Phase 20 D16).
+  RATE_LIMITS: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
+  ),
+  // Where pg_dump and pg_restore are, if not on PATH (Phase 20 D24, C5).
+  POSTGRES_BIN_DIR: optionalText,
   // Only tests read this: a local S3 gateway (D5).
   TEST_S3_ENDPOINT: z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -100,6 +121,9 @@ const envSchema = z.object({
   }
   if (Boolean(value.S3_ACCESS_KEY_ID) !== Boolean(value.S3_SECRET_ACCESS_KEY)) {
     needed("S3_SECRET_ACCESS_KEY", "must be set exactly when S3_ACCESS_KEY_ID is");
+  }
+  if (value.RATE_LIMITS === "off" && !isLoopbackUrl(value.APP_BASE_URL)) {
+    needed("RATE_LIMITS", "may be off only when APP_BASE_URL is on loopback");
   }
   if (value.SMTP_HOST && !value.SMTP_FROM) {
     context.addIssue({ code: "custom", path: ["SMTP_FROM"], message: "must be set with SMTP_HOST" });

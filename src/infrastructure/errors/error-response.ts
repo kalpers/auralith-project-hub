@@ -22,5 +22,10 @@ export function errorResponse(error: unknown, requestId: string): Response {
 
   if (code === "internal_error") logger.error("Request failed", { requestId, error });
 
-  return Response.json({ error: { code, message, requestId } }, { status });
+  // Set by RateLimitedError (Phase 20 D14), without importing it here.
+  const retryAfter = (error as { retryAfterSeconds?: unknown } | null)?.retryAfterSeconds;
+  return Response.json(
+    { error: { code, message, requestId } },
+    { status, headers: typeof retryAfter === "number" ? { "Retry-After": String(retryAfter) } : undefined },
+  );
 }

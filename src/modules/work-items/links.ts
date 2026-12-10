@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { Database } from "@/db";
@@ -43,7 +43,7 @@ async function organizationLinkTypes(tx: Transaction, organizationId: string) {
       symmetric: linkTypes.symmetric,
     })
     .from(linkTypes)
-    .where(eq(linkTypes.organizationId, organizationId))
+    .where(and(eq(linkTypes.organizationId, organizationId), isNull(linkTypes.archivedAt)))
     .orderBy(asc(linkTypes.createdAt), asc(builtInOrder), asc(linkTypes.name));
 }
 
@@ -256,7 +256,13 @@ export async function addItemLink(
     const [type] = await tx
       .select()
       .from(linkTypes)
-      .where(and(eq(linkTypes.id, input.linkTypeId), eq(linkTypes.organizationId, user.organizationId)));
+      .where(
+        and(
+          eq(linkTypes.id, input.linkTypeId),
+          eq(linkTypes.organizationId, user.organizationId),
+          isNull(linkTypes.archivedAt),
+        ),
+      );
     if (!type) throw new AppError("validation_failed");
     const [from, to] = input.outward || type.symmetric
       ? [input.itemId, input.otherItemId]

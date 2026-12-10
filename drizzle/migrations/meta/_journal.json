@@ -218,6 +218,13 @@
       "when": 1796846794570,
       "tag": "0030_csv_import",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796864468277,
+      "tag": "0031_hardening",
+      "breakpoints": true
     }
   ]
 }

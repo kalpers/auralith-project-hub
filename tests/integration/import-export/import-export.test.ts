@@ -9,7 +9,7 @@ import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 import { startableStatuses } from "@/modules/workflows/workflows";
 import { parseCsv } from "@/modules/import-export/csv";
-import { EXPORTS_PER_MINUTE, exportItems } from "@/modules/import-export/export-items";
+import { exportItems } from "@/modules/import-export/export-items";
 import { archiveProject } from "@/modules/projects/project-lifecycle";
 import { createComponent } from "@/modules/releases/releases";
 import {
@@ -131,23 +131,20 @@ describe("export", () => {
     expect(bad.outcome).toBe("error");
   });
 
-  it("audits counts and column names only, and limits a person to ten a minute", async () => {
+  it("audits counts and column names only", async () => {
     const person = await createUser({ name: "Rita Rate" });
     await grantRole(w.project.id, { type: "user", id: person.id }, "member");
     const actor = await actorFor(person);
     await createTestItem(w.memberActor, w.project.id, { summary: "Audit text must not leak" });
-    for (let count = 0; count < EXPORTS_PER_MINUTE; count += 1) {
+    for (let count = 0; count < 3; count += 1) {
       await exportItems(db(), actor, { projectKey: w.project.key, columns: "key,summary", text: "" });
     }
-    expect(await refusal(exportItems(db(), actor, { projectKey: w.project.key, columns: "key", text: "" }))).toBe("rate_limited");
-    // Someone else is not held up by it.
-    expect(await refusal(exportItems(db(), w.memberActor, { projectKey: w.project.key, columns: "key", text: "" }))).toBe("allowed");
 
     const events = await db()
       .select({ details: auditEvents.details })
       .from(auditEvents)
       .where(and(eq(auditEvents.event, "items.exported"), eq(auditEvents.actorUserId, person.id)));
-    expect(events).toHaveLength(EXPORTS_PER_MINUTE);
+    expect(events).toHaveLength(3);
     expect(Object.keys(events[0].details).sort()).toEqual(["columns", "rows"]);
     expect(JSON.stringify(events)).not.toContain("Audit text must not leak");
     expect(events[0].details.columns).toEqual(["key", "summary"]);

@@ -12,7 +12,8 @@ export type SbuPermission =
   | "sbu.manage-groups"
   | "sbu.manage-settings"
   | "sbu.create-project"
-  | "sbu.review-access";
+  | "sbu.review-access"
+  | "sbu.view-audit";
 
 const ADMIN_PERMISSIONS: readonly SbuPermission[] = [
   "sbu.view-members",
@@ -21,6 +22,7 @@ const ADMIN_PERMISSIONS: readonly SbuPermission[] = [
   "sbu.manage-settings",
   "sbu.create-project",
   "sbu.review-access",
+  "sbu.view-audit",
 ];
 
 /** Organization admins manage people and names, but see no projects or SBU groups (Phase 4 D2, D15). */

@@ -5,11 +5,17 @@ type LogFields = {
   /** A background job's ID and kind. */
   jobId?: string;
   kind?: string;
+  /** A rate limit's name, the person it counted and their network address (Phase 20 D14). */
+  limit?: string;
+  userId?: string;
+  address?: string;
   error?: unknown;
 };
 
 const SAFE_TOKEN = /^[A-Za-z0-9_]{1,100}$/;
 // Event and job kind names, such as `test.sent` or `items.bulk-edit`.
+// A network address: IPv4 or IPv6 characters only.
+const SAFE_ADDRESS = /^[0-9a-f:.]{1,45}$/i;
 const SAFE_NAME = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FRAME = /^\s+at .+:\d+:\d+\)?$/;
@@ -58,7 +64,7 @@ export function describeError(error: unknown, depth = 0): Record<string, unknown
 
 /** One JSON line. Only these fields are written, whatever else the caller passes. */
 export function formatLogLine(level: "info" | "warn" | "error", message: string, fields: LogFields): string {
-  const { requestId, event, eventId, jobId, kind, error } = fields;
+  const { requestId, event, eventId, jobId, kind, limit, userId, address, error } = fields;
   return JSON.stringify({
     time: new Date().toISOString(),
     level,
@@ -68,6 +74,9 @@ export function formatLogLine(level: "info" | "warn" | "error", message: string,
     eventId: safe(eventId, UUID),
     jobId: safe(jobId, UUID),
     kind: safe(kind, SAFE_NAME),
+    limit: safe(limit, SAFE_NAME),
+    userId: safe(userId, UUID),
+    address: safe(address, SAFE_ADDRESS),
     error: error === undefined ? undefined : describeError(error),
   });
 }

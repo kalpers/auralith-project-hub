@@ -1,5 +1,6 @@
 import { getDatabase } from "@/db";
 import { getCurrentActor } from "@/http/current-actor";
+import { limitRequest } from "@/http/rate-limits";
 import { assertSameOrigin } from "@/http/request-origin";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { createRequestId, errorResponse } from "@/infrastructure/errors/error-response";
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
     if (declared > IMPORT_MAX_BYTES + 64 * 1024) throw new AppError("too_large");
     const actor = await getCurrentActor();
     requestId = actor?.requestId ?? requestId;
+    limitRequest(request.headers, actor, { person: "import" });
     const form = await request.formData();
     const project = form.get("project");
     const file = form.get("file");

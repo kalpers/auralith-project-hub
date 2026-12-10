@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { photosOf } from "@/modules/organization/profiles";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -220,9 +220,9 @@ export async function enabledTypes(tx: Transaction, projectId: string, level?: I
 
 async function priorityList(tx: Transaction, organizationId: string) {
   return tx
-    .select({ id: priorities.id, name: priorities.name, rank: priorities.rank })
+    .select({ id: priorities.id, name: priorities.name, rank: priorities.rank, isDefault: priorities.isDefault })
     .from(priorities)
-    .where(eq(priorities.organizationId, organizationId))
+    .where(and(eq(priorities.organizationId, organizationId), isNull(priorities.archivedAt)))
     .orderBy(asc(priorities.rank));
 }
 
@@ -464,6 +464,7 @@ export async function createItemIn(
             and(
               eq(priorities.id, input.priorityId),
               eq(priorities.organizationId, project.organizationId),
+              isNull(priorities.archivedAt),
             ),
           );
         if (!priority) throw new AppError("validation_failed");

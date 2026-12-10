@@ -6,6 +6,7 @@ import {
   BUILT_IN_LINK_TYPES,
   BUILT_IN_TYPES,
   DEFAULT_PRIORITIES,
+  DEFAULT_PRIORITY,
 } from "@/modules/work-items/item-rules";
 import { DEFAULT_RESOLUTIONS } from "@/modules/workflows/workflow-rules";
 
@@ -32,6 +33,7 @@ export async function ensureOrganization(database: Database): Promise<{ created:
         organizationId: created.id,
         name,
         rank: index + 1,
+        isDefault: name === DEFAULT_PRIORITY,
       })),
     );
     await tx
@@ -42,6 +44,7 @@ export async function ensureOrganization(database: Database): Promise<{ created:
         organizationId: created.id,
         name,
         rank: index + 1,
+        isDefault: index === 0,
       })),
     );
     await writeAuditEvent(tx, {

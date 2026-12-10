@@ -1,5 +1,6 @@
 import { getDatabase } from "@/db";
 import { getCurrentActor } from "@/http/current-actor";
+import { limitRequest } from "@/http/rate-limits";
 import { createRequestId, errorResponse } from "@/infrastructure/errors/error-response";
 import { getFileStorage } from "@/infrastructure/files/file-storage";
 import { downloadAttachment } from "@/modules/files/downloads";
@@ -12,6 +13,7 @@ async function answer(request: Request, { params }: { params: Promise<{ attachme
   try {
     const actor = await getCurrentActor();
     requestId = actor?.requestId ?? requestId;
+    limitRequest(request.headers, actor);
     return await downloadAttachment(getDatabase(), getFileStorage(), actor, {
       attachmentId: (await params).attachmentId,
       download: new URL(request.url).searchParams.has("download"),

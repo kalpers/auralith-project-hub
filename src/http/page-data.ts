@@ -75,6 +75,15 @@ import { getProfile } from "@/modules/organization/profiles";
 import { listDashboards } from "@/modules/dashboards/dashboards";
 import { getGadgetOptions, viewDashboard } from "@/modules/dashboards/gadgets";
 
+import {
+  listLinkTypesForAdmin,
+  listPriorities,
+  listResolutionsForAdmin,
+} from "@/modules/work-items/global-lists";
+
+import { listAuditEvents, type AuditScope } from "@/modules/auditing/audit-log";
+import { decodeCursor, parseAuditFilter } from "@/modules/auditing/audit-rules";
+
 import { loadForPage } from "./current-actor";
 
 export const loadUsersPage = (actor: Actor) => loadForPage(() => listUsers(getDatabase(), actor));
@@ -329,6 +338,14 @@ export const loadAccessRequestsPage = (actor: Actor, key: string) =>
 export const loadItemTypesPage = (actor: Actor) =>
   loadForPage(() => listItemTypes(getDatabase(), actor));
 
+/** The global lists, for people who hold `lists.manage` (Phase 20 D1). */
+export const loadPrioritiesPage = (actor: Actor) =>
+  loadForPage(() => listPriorities(getDatabase(), actor));
+export const loadResolutionsPage = (actor: Actor) =>
+  loadForPage(() => listResolutionsForAdmin(getDatabase(), actor));
+export const loadLinkTypesPage = (actor: Actor) =>
+  loadForPage(() => listLinkTypesForAdmin(getDatabase(), actor));
+
 /** The organization's custom fields, for organization admins (Phase 10 D18). */
 export const loadFieldsPage = (actor: Actor) => loadForPage(() => listFields(getDatabase(), actor));
 
@@ -499,3 +516,22 @@ export const loadProfilePage = (actor: Actor, userId: string) => {
   const parsed = z.uuid().safeParse(userId);
   return loadForPage(() => getProfile(getDatabase(), actor, parsed.success ? parsed.data : crypto.randomUUID()));
 };
+
+type AuditParams = Record<string, string | string[] | undefined>;
+
+/** One screen of the audit log with its filter and the names the filter bar shows (Phase 20 D9). */
+export const loadAuditPage = (actor: Actor, scope: AuditScope, params: AuditParams) =>
+  loadForPage(async () => {
+    const parsed = parseAuditFilter((name) => pageText(params[name]) || undefined);
+    // An SBU's own log is already that SBU's.
+    const filter = scope.type === "sbu" ? { ...parsed, sbuId: undefined } : parsed;
+    const cursor =
+      decodeCursor(pageText(params.older), "older") ?? decodeCursor(pageText(params.newer), "newer");
+    const listing = await listAuditEvents(getDatabase(), actor, { scope, filter, cursor });
+    const sbus = scope.type === "organization" ? await listSbus(getDatabase(), actor) : undefined;
+    const names = {
+      actor: listing.entries.find((entry) => entry.actor.id === filter.actorUserId)?.actor.label,
+      target: listing.entries.find((entry) => entry.target.id === filter.targetId)?.target.label,
+    };
+    return { listing, filter, sbus, names };
+  });

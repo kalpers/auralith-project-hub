@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Database } from "@/db";
@@ -451,7 +451,7 @@ async function checkChanges(tx: Transaction, user: AuthorizedUser, changes: read
         const [priority] = await tx
           .select({ id: priorities.id })
           .from(priorities)
-          .where(and(eq(priorities.id, change.value), eq(priorities.organizationId, user.organizationId)));
+          .where(and(eq(priorities.id, change.value), eq(priorities.organizationId, user.organizationId), isNull(priorities.archivedAt)));
         if (!priority) throw invalid();
         break;
       }
@@ -522,7 +522,7 @@ async function checkChanges(tx: Transaction, user: AuthorizedUser, changes: read
           const [resolution] = await tx
             .select({ id: resolutions.id })
             .from(resolutions)
-            .where(and(eq(resolutions.id, change.resolutionId), eq(resolutions.organizationId, user.organizationId)));
+            .where(and(eq(resolutions.id, change.resolutionId), eq(resolutions.organizationId, user.organizationId), isNull(resolutions.archivedAt)));
           if (!resolution) throw invalid();
         }
         break;
@@ -666,7 +666,7 @@ export async function getBulkEditOptions(
     const priorityList = await tx
       .select({ id: priorities.id, name: priorities.name })
       .from(priorities)
-      .where(eq(priorities.organizationId, user.organizationId))
+      .where(and(eq(priorities.organizationId, user.organizationId), isNull(priorities.archivedAt)))
       .orderBy(asc(priorities.rank));
     const statuses = single
       ? await tx
@@ -679,8 +679,8 @@ export async function getBulkEditOptions(
     const resolutionList = await tx
       .select({ id: resolutions.id, name: resolutions.name })
       .from(resolutions)
-      .where(eq(resolutions.organizationId, user.organizationId))
-      .orderBy(asc(resolutions.rank));
+      .where(and(eq(resolutions.organizationId, user.organizationId), isNull(resolutions.archivedAt)))
+      .orderBy(desc(resolutions.isDefault), asc(resolutions.rank));
     const sprintList =
       single?.template === "scrum"
         ? await tx

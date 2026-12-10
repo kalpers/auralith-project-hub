@@ -36,7 +36,9 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
     setMessage(
       result?.error === "CredentialsSignin"
         ? "Sign-in failed. Check your details. After several failures, wait before trying again."
-        : "Something went wrong.",
+        : result?.error === "rate_limited"
+          ? "Too many sign-in attempts from this network. Try again in 15 minutes."
+          : "Something went wrong.",
     );
   }
 

@@ -10,6 +10,7 @@ import { timeZones } from "@/modules/notifications/notification-rules";
 import { SEARCH_LANGUAGE_LABELS, SEARCH_LANGUAGES } from "@/modules/search/search-rules";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadSettingsPage } from "@/http/page-data";
+import { retentionRows } from "@/modules/organization/retention";
 
 export const metadata: Metadata = { title: "Organization settings" };
 
@@ -69,6 +70,25 @@ export default async function SettingsPage() {
           After a change, search rebuilds its index in the background. Until it finishes, some words may not be found.
         </p>
       </ActionForm>
+      <Section title="Data kept">
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">How long each kind of data is kept</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="py-1 pr-3">Data</th>
+              <th scope="col" className="py-1">Kept</th>
+            </tr>
+          </thead>
+          <tbody>
+            {retentionRows().map((row) => (
+              <tr key={row.what} className="border-t border-line align-top">
+                <th scope="row" className="py-2 pr-3 font-normal">{row.what}</th>
+                <td className="py-2">{row.kept}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
       <Section title="Files">
         {isScanningEnabled() ? (
           <Notice kind="info">

@@ -39,7 +39,7 @@ import {
   visibleInProject,
 } from "@/modules/work-items/hierarchy";
 import { writeHistoryForItems } from "@/modules/work-items/history";
-import { DEFAULT_PRIORITY, formatItemKey } from "@/modules/work-items/item-rules";
+import { formatItemKey } from "@/modules/work-items/item-rules";
 import { typeOrder } from "@/modules/work-items/item-types";
 import { loadWorkflow } from "@/modules/workflows/workflows";
 
@@ -651,8 +651,8 @@ async function readBacklog(tx: Transaction, context: BacklogContext, view: Backl
               await tx
                 .select({ id: priorities.id })
                 .from(priorities)
-                .where(eq(priorities.organizationId, project.organizationId))
-                .orderBy(desc(sql`${priorities.name} = ${DEFAULT_PRIORITY}`), asc(priorities.rank))
+                .where(and(eq(priorities.organizationId, project.organizationId), isNull(priorities.archivedAt)))
+                .orderBy(desc(priorities.isDefault), asc(priorities.rank))
                 .limit(1)
             )[0]?.id ?? null,
         }

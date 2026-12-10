@@ -36,7 +36,6 @@ import { refreshItemEntry } from "@/modules/search/entries";
 import { writeHistory, type HistoryEntry } from "@/modules/work-items/history";
 import { formatItemKey } from "@/modules/work-items/item-rules";
 import { enabledTypes } from "@/modules/work-items/work-items";
-import { DEFAULT_RESOLUTION_RANK } from "@/modules/workflows/workflow-rules";
 import { loadWorkflow } from "@/modules/workflows/workflows";
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -311,7 +310,7 @@ async function carryOut(tx: Transaction, actor: Actor, context: Plan): Promise<v
   const [doneResolution] = await tx
     .select({ id: resolutions.id })
     .from(resolutions)
-    .where(and(eq(resolutions.organizationId, user.organizationId), eq(resolutions.rank, DEFAULT_RESOLUTION_RANK)));
+    .where(and(eq(resolutions.organizationId, user.organizationId), eq(resolutions.isDefault, true)));
 
   // Numbers and ranks for every moving item at once: the counter moves once, the keys follow the
   // project's last one in order, and the lists that follow the item by project change in one

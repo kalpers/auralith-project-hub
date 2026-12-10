@@ -1,5 +1,6 @@
 import { getDatabase } from "@/db";
 import { getCurrentActor } from "@/http/current-actor";
+import { limitRequest } from "@/http/rate-limits";
 import { parseSearchAddress } from "@/http/search-address";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { createRequestId, errorResponse } from "@/infrastructure/errors/error-response";
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
   try {
     const actor = await getCurrentActor();
     requestId = actor?.requestId ?? requestId;
+    limitRequest(request.headers, actor, { person: "export" });
     const search = new URL(request.url).searchParams;
     const address = parseSearchAddress(Object.fromEntries(search.entries()));
     const project = search.get("project");

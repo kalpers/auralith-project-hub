@@ -7,6 +7,7 @@ import { createRequestId, errorResponse } from "@/infrastructure/errors/error-re
 import { getLiveHub, openLiveTopic } from "@/modules/live-updates/live-hub";
 
 import { getCurrentActor } from "./current-actor";
+import { limitRequest } from "./rate-limits";
 
 const query = z.union([
   z.strictObject({ project: z.uuid() }),
@@ -24,6 +25,7 @@ export async function liveResponse(request: Request): Promise<Response> {
   const requestId = actor?.requestId ?? createRequestId();
   const encoder = new TextEncoder();
   try {
+    limitRequest(request.headers, actor, { person: "live-connection" });
     const parsed = query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     // A malformed address looks the same as a missing project or item.
     if (!parsed.success) throw new AppError("not_found");

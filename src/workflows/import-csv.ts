@@ -50,7 +50,6 @@ import { getProjectPermissions, requireProjectPermission } from "@/modules/permi
 import { parseRichText } from "@/modules/work-items/content";
 import {
   datesInOrder,
-  DEFAULT_PRIORITY,
   normalizeDueDate,
   normalizeEstimate,
   normalizeLabels,
@@ -87,9 +86,9 @@ const lower = (text: string) => text.trim().toLowerCase();
 async function loadLookups(tx: Transaction, organizationId: string, projectId: string) {
   const types = await enabledTypes(tx, projectId);
   const priorityRows = await tx
-    .select({ id: priorities.id, name: priorities.name, rank: priorities.rank })
+    .select({ id: priorities.id, name: priorities.name, rank: priorities.rank, isDefault: priorities.isDefault })
     .from(priorities)
-    .where(eq(priorities.organizationId, organizationId))
+    .where(and(eq(priorities.organizationId, organizationId), isNull(priorities.archivedAt)))
     .orderBy(asc(priorities.rank));
   const statuses = await tx
     .select({ id: workflowStatuses.id, name: workflowStatuses.name })
@@ -114,7 +113,7 @@ async function loadLookups(tx: Transaction, organizationId: string, projectId: s
     types: new Map(types.map((type) => [lower(type.name), type])),
     defaultType: standard ?? null,
     priorities: byName(priorityRows),
-    defaultPriority: priorityRows.find((row) => lower(row.name) === lower(DEFAULT_PRIORITY)) ?? middle ?? null,
+    defaultPriority: priorityRows.find((row) => row.isDefault) ?? middle ?? null,
     statuses: byName(statuses),
     initialStatusId: startable.find((status) => status.isInitial)?.id ?? null,
     startable: new Set(startable.map((status) => status.id)),
