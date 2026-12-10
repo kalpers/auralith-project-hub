@@ -1,6 +1,6 @@
 # Phase 20 Completion Report
 
-**Status: ready for owner review.** The plan was approved as recommended on 2026-12-09 (C1 to C5, D1 to D30).
+**Status: accepted by the owner, 2026-12-10, CI passed.** The plan was approved as recommended on 2026-12-09 (C1 to C5, D1 to D30).
 
 ## Summary
 
@@ -61,10 +61,16 @@ Audit viewer on 1,000,000 generated rows (sibling database): every filter I meas
 
 ## Moving an existing install
 
-1. Run `npm run db:migrate` (applies `0031` and re-applies roles).
+1. Run `npm run db:migrate` (applies `0031` and re-applies roles). A running dev database needs this before the new code starts, or screens that read priorities fail with a missing-column error.
 2. Behind a proxy, set `TRUSTED_PROXY_HOPS` to the number of proxies; otherwise every person may share one address. Startup warns when the address may be forged.
 3. Install PostgreSQL 17 client tools for backups and set `POSTGRES_BIN_DIR` if they are not on the path. `RATE_LIMITS=off` is refused unless the base URL is on loopback.
 4. The new headers need no setting. Check any embedding or external script you added yourself against the CSP.
 5. Schedule backups as described in `docs/Backups.md`.
 
-Stopping here for owner review. Phase 21 is not started.
+## After review
+
+- The item page failed on a dev database that had not been migrated (the test runs build their own database); `npm run db:migrate` fixed it.
+- Opening the dev server by a plain-HTTP network address broke `crypto.randomUUID`; client components now use `newRequestKey()` (`src/components/request-key.ts`). Use `npm run dev:network` for a network address.
+- A CI-only contrast failure in `reports-dashboards.spec.ts` was a timing race after a scheme switch; the helper now settles styles first.
+
+Phase 21 is not started.
