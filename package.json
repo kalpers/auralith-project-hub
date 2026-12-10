@@ -8,9 +8,12 @@
     "node": ">=26"
   },
   "scripts": {
+    "predev": "npm run db:migrate",
     "dev": "next dev -H 127.0.0.1 -p 3200",
+    "predev:network": "npm run db:migrate",
     "dev:network": "tsx src/cli/dev-network.ts",
     "build": "next build",
+    "prestart": "npm run db:migrate",
     "start": "next start -H 127.0.0.1 -p 3200",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
@@ -28,7 +31,9 @@
     "admin:recover": "tsx src/cli/recover-admin.ts",
     "backup": "tsx src/cli/backup.ts take",
     "backup:verify": "tsx src/cli/backup.ts verify",
-    "backup:restore": "tsx src/cli/backup.ts restore"
+    "backup:restore": "tsx src/cli/backup.ts restore",
+    "load:data": "tsx tests/load/make-data.ts",
+    "load": "tsx tests/load/run-load.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1184.0",

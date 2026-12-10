@@ -8,7 +8,8 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "unit", environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
+        // The load test's pure parts too (Phase 21): plan, statistics and guards, no database.
+        test: { name: "unit", environment: "node", include: ["src/**/*.test.{ts,tsx}", "tests/load/**/*.test.ts"] },
       },
       {
         extends: true,

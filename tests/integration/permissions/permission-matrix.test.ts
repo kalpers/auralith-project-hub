@@ -8,6 +8,7 @@ import { users, userSessions } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as account from "@/modules/auth/account";
 import * as settings from "@/modules/organization/settings";
+import * as globalLists from "@/modules/work-items/global-lists";
 import * as organizationUsers from "@/modules/organization/users";
 import type { Actor } from "@/modules/permissions/authorize";
 
@@ -177,6 +178,16 @@ const operations: Record<string, { level: Level; run: (actor: Actor | null) => P
       }),
   },
   sendTestEmail: { level: "admin", run: (actor) => settings.sendTestEmail(db(), actor, false) },
+  // The global list screens' reads (Phase 20 D1, D2), joined to the matrix in Phase 21 (D14c).
+  "listPriorities: global lists": { level: "admin", run: (actor) => globalLists.listPriorities(db(), actor) },
+  "listResolutionsForAdmin: global lists": {
+    level: "admin",
+    run: (actor) => globalLists.listResolutionsForAdmin(db(), actor),
+  },
+  "listLinkTypesForAdmin: global lists": {
+    level: "admin",
+    run: (actor) => globalLists.listLinkTypesForAdmin(db(), actor),
+  },
 };
 
 // Reads that never refuse, because every screen asks: the caller's own choice or a default (Phase 3 D18).

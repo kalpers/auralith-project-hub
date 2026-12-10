@@ -112,6 +112,80 @@ export function testWebProcessEnv(mode: "dev" | "start"): NodeJS.ProcessEnv {
   };
 }
 
+/** Where the load test keeps its data, backup and results (Phase 21 D5, D8). Ignored by git. */
+export const LOAD_FOLDER = ".local/load";
+
+/**
+ * Refuses anything but the load test's own database: on loopback and named `…_load_test` or
+ * `…_load_<name>_test`, so the load tools can never reach a real installation or the shared test
+ * database (Phase 21 D10).
+ */
+export function assertLoadDatabaseUrl(value: string): void {
+  assertSafeTestDatabaseUrl(value);
+  if (!/_load(_[a-z0-9]+)?_test$/.test(new URL(value).pathname)) {
+    throw new Error("The load database name must end in _load_test");
+  }
+}
+
+/** Refuses an app address that isn't on this machine (Phase 21 D10). */
+export function assertLoopbackAppUrl(value: string): void {
+  const { hostname } = new URL(value);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) {
+    throw new Error("The load test only runs against an app on this machine");
+  }
+}
+
+type LoadTarget = { ownerUrl: string; runtimeUrl: string; fileDirectory: string };
+
+/** The settings every process of a load run shares. Email and virus scanning are off. */
+function loadSettings(target: LoadTarget): Record<string, string> {
+  assertLoadDatabaseUrl(target.runtimeUrl);
+  assertLoadDatabaseUrl(target.ownerUrl);
+  return {
+    DATABASE_URL: target.runtimeUrl,
+    MIGRATION_DATABASE_URL: target.ownerUrl,
+    FILE_STORAGE: "disk",
+    FILE_DIRECTORY: target.fileDirectory,
+    SMTP_HOST: "",
+    SMTP_USER: "",
+    SMTP_PASSWORD: "",
+    CLAMAV_HOST: "",
+  };
+}
+
+/** Points this process at a load database and its files. Must run before the first getEnv(). */
+export function switchToLoadDatabase(target: LoadTarget): void {
+  Object.assign(process.env, loadSettings(target));
+  if (getEnv().DATABASE_URL !== target.runtimeUrl) {
+    throw new Error("Configuration was read before switching to the load database");
+  }
+}
+
+/**
+ * The production build for a load run, at `baseUrl` on this machine. Rate limits stay on, and one
+ * proxy is trusted, so each simulated person is counted at their own address (Phase 21 C2).
+ */
+export function loadProcessEnv(target: LoadTarget, baseUrl: string): NodeJS.ProcessEnv {
+  assertLoopbackAppUrl(baseUrl);
+  return {
+    ...process.env,
+    ...loadSettings(target),
+    NODE_ENV: "production",
+    APP_BASE_URL: baseUrl,
+    RATE_LIMITS: "on",
+    TRUSTED_PROXY_HOPS: "1",
+  };
+}
+
+/**
+ * npm's own script, for running npm scripts from a test with this Node and no shell (Phase 21 D14a):
+ * the one npm is running now, or the one installed beside Node.
+ */
+export function npmCliPath(): string {
+  const running = process.env.npm_execpath;
+  return running?.endsWith(".js") ? running : path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+}
+
 /** The environment for a PostgreSQL tool: this process's, plus what the tool needs (Phase 20 D27). */
 export function toolEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...process.env, ...extra };
