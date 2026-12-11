@@ -4,6 +4,10 @@
  */
 export async function startBackgroundWork(): Promise<void> {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Phase 23 D3: settings that are wrong, such as an unreadable GitHub key, stop the start, rather
+    // than fail on every delivery later.
+    const { getGitHubSettings } = await import("./runtime");
+    getGitHubSettings();
     const { startBackgroundWorker } = await import("../infrastructure/background/worker");
     startBackgroundWorker();
     const { allowLongUploads } = await import("../infrastructure/files/long-uploads");

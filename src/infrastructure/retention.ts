@@ -12,4 +12,6 @@ export const RETENTION = {
   idempotencyHours: 24,
   /** Ended or expired sessions. */
   endedSessionDays: 30,
+  /** GitHub webhook deliveries, from when they arrive (Phase 23 D13). */
+  codeHostDeliveryDays: 30,
 } as const;

@@ -8,8 +8,11 @@ export const ITEM_CHANNEL = "auralith_items";
 /** Access changes, sent by database triggers (D18, migration 0006). */
 export const ACCESS_CHANNEL = "auralith_access";
 
-/** "restricted" also covers a restriction changed or removed: who may see the item changed. */
-export const ITEM_CHANGES = ["created", "updated", "restricted"] as const;
+/**
+ * "restricted" also covers a restriction changed or removed: who may see the item changed.
+ * "development" is new GitHub activity on the item (Phase 23 D20), which only its own screen shows.
+ */
+export const ITEM_CHANGES = ["created", "updated", "restricted", "development"] as const;
 export type ItemChange = (typeof ITEM_CHANGES)[number];
 
 export const itemEventSchema = z.strictObject({

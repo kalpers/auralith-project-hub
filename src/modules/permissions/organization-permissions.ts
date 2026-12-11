@@ -14,6 +14,8 @@ export const ORGANIZATION_PERMISSIONS = [
   "audit.view",
   // Deleting an archived project for good, without access to its items (Phase 18 C3).
   "projects.delete",
+  // Connecting GitHub repositories to projects, without access to their items (Phase 23 D6).
+  "code-hosts.manage",
 ] as const;
 
 export type OrganizationPermission = (typeof ORGANIZATION_PERMISSIONS)[number];

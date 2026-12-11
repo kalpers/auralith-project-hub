@@ -25,6 +25,7 @@ export function retentionRows(): RetentionRow[] {
     { what: "Retry keys that make a repeated request safe", kept: hours(RETENTION.idempotencyHours) },
     { what: "Attachments nobody finished adding", kept: hours(PENDING_HOURS) },
     { what: "CSV files being imported", kept: `${hours(IMPORT_UPLOAD_HOURS)} if never started, and ${days(IMPORT_RESULT_DAYS)} after the import finishes` },
+    { what: "GitHub webhook deliveries", kept: days(RETENTION.codeHostDeliveryDays) },
     { what: "Backups", kept: "As long as you keep the copies. Data removed here stays in older backups." },
   ];
 }

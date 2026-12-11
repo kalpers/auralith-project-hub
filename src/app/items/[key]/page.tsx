@@ -32,6 +32,7 @@ import {
 import { TypeIcon } from "@/components/item-icons";
 import { ProgressBar } from "@/components/epic-chip";
 import { ItemActivity } from "@/components/item-activity";
+import { ItemDevelopment } from "@/components/item-development";
 import { ItemLinks } from "@/components/item-links";
 import { ItemAttachments } from "@/components/files/item-attachments";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -43,6 +44,7 @@ import { StatusField } from "@/components/status-field";
 import { StatusLozenge } from "@/components/status-lozenge";
 import { TimeTracking } from "@/components/time-tracking";
 import { deleteItemAction } from "@/app/items/lifecycle-actions";
+import { isGitHubEnabled } from "@/config/runtime";
 import { requirePageAccount } from "@/http/current-actor";
 import { loadItemPage } from "@/http/page-data";
 import { ORDER_COOKIE, parseCommentOrder } from "@/modules/comments/comment-rules";
@@ -62,7 +64,7 @@ export default async function ItemPage({
   searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ children?: string | string[]; comments?: string | string[] }>;
+  searchParams: Promise<{ children?: string | string[]; comments?: string | string[]; commits?: string | string[] }>;
 }) {
   const { actor, account } = await requirePageAccount();
   const raw = decodeURIComponent((await params).key);
@@ -77,10 +79,13 @@ export default async function ItemPage({
   // Threads shown, and the order this browser chose (Phase 12 D8).
   const commentCount = count(query.comments);
   const order = parseCommentOrder((await cookies()).get(ORDER_COOKIE)?.value);
-  const { item, links, history, restriction, comments, workLogs, watch } = await loadItemPage(actor, key, {
+  // Commits shown in the Development panel (Phase 23 D15).
+  const commitCount = count(query.commits);
+  const { item, links, history, restriction, comments, workLogs, watch, development } = await loadItemPage(actor, key, {
     children,
     comments: commentCount,
     order,
+    commits: commitCount,
   });
   // An old key, from a move or a key change, shows the item under its current key (Phase 18 C1).
   if (item.key !== canonical) redirect(`/items/${item.key}`);
@@ -105,6 +110,10 @@ export default async function ItemPage({
   const moreComments = new URLSearchParams();
   if (children) moreComments.set("children", String(children));
   moreComments.set("comments", "COUNT");
+  const moreCommits = new URLSearchParams();
+  if (children) moreCommits.set("children", String(children));
+  if (commentCount) moreCommits.set("comments", String(commentCount));
+  moreCommits.set("commits", "COUNT");
 
   return (
     <Page
@@ -299,6 +308,12 @@ export default async function ItemPage({
           )}
 
           <ItemLinks itemId={item.id} links={links.links} types={links.types} mayEdit={links.mayEdit} />
+
+          <ItemDevelopment
+            development={development}
+            enabled={isGitHubEnabled()}
+            showMoreHref={`/items/${item.key}?${moreCommits.toString()}`}
+          />
 
           <ItemActivity
             itemId={item.id}

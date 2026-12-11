@@ -19,6 +19,8 @@ const HTTP_HELPERS = ["src/http/page-data.ts", "src/http/live-response.ts", "src
 const NO_DATA: Record<string, string> = {
   "src/app/api/auth/[...nextauth]/route.ts": "sign-in itself (README 1)",
   "src/app/api/health/route.ts": "health check, public (README 1)",
+  "src/app/api/integrations/github/webhook/route.ts":
+    "GitHub's signed deliveries, written and never read back to the sender (Phase 23 C2); checked by the code-hosts tests",
   "src/app/invitation/page.tsx": "invitation link, public (README 1); checked by the account tests",
   "src/app/reset/page.tsx": "password reset, public (README 1)",
   "src/app/reset/complete/page.tsx": "password reset, public (README 1)",
@@ -50,6 +52,9 @@ const NOT_READS = new Set([
   "createAuthOptions",
   // The hub itself; the stream's read is openLiveTopic, which the matrix calls.
   "getLiveHub",
+  // GitHub's signed webhook receiver (README 1, Phase 23 C2): it only stores what GitHub sent and
+  // answers with an outcome, never with stored data. Its checks are in the GitHub integration tests.
+  "receiveDelivery",
 ]);
 
 function namedImports(source: string, from: RegExp): string[] {

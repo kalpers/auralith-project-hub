@@ -26,6 +26,8 @@ import {
   workItemLinks,
   workItems,
   importRuns,
+  codeHostInstallations,
+  codeHostRepositories,
 } from "@/db/schema";
 import { AppError } from "@/infrastructure/errors/app-error";
 import * as boardsModule from "@/modules/boards/boards";
@@ -73,6 +75,8 @@ import * as deleteProjectModule from "@/workflows/delete-project";
 import * as exportItemsModule from "@/modules/import-export/export-items";
 import * as importCsvModule from "@/workflows/import-csv";
 import * as auditLogModule from "@/modules/auditing/audit-log";
+import * as codeHostConnectionsModule from "@/modules/code-hosts/connections";
+import * as developmentModule from "@/modules/code-hosts/development";
 import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { withTransaction } from "@/infrastructure/transactions/with-transaction";
 
@@ -177,6 +181,9 @@ let privateDashboardId: string;
 let privateGadgetId: string;
 let projectDashboardId: string;
 let photoOwnerId: string;
+/** A GitHub repository the App can read, and one it no longer can (Phase 23). */
+let repositoryId: string;
+let unreadableRepositoryId: string;
 
 /** Bytes are never read here: allowed uploads stop at the size limit, downloads ask for headers only. */
 const files = { storage: testDisk(), scanner: undefined };
@@ -866,6 +873,34 @@ const operations: Record<string, Operation> = {
     run: (actor) => commentsModule.findCommentPeople(db(), actor, { itemId, query: "te" }),
   },
   listWorkLogs: { rule: browse, run: (actor) => workLogsModule.listWorkLogs(db(), actor, itemId) },
+  // Phase 23: an item's GitHub activity, for anyone who can view it (D14).
+  getItemDevelopment: {
+    rule: browse,
+    run: (actor) => developmentModule.getItemDevelopment(db(), actor, { itemId, webUrl: "https://github.com" }),
+  },
+  // A project's connected repositories, for its administrators (D25).
+  listProjectRepositories: {
+    rule: administer,
+    run: (actor) => codeHostConnectionsModule.listProjectRepositories(db(), actor, projectId),
+  },
+  // The organization's GitHub settings, for `code-hosts.manage`, which gives no project access (D6).
+  getGitHubSetup: { rule: typeManagers, run: (actor) => codeHostConnectionsModule.getGitHubSetup(db(), actor) },
+  // An unreadable repository, so an allowed call is refused and connects nothing.
+  connectRepository: {
+    rule: typeManagers,
+    run: (actor) =>
+      codeHostConnectionsModule.connectRepository(db(), actor, { repositoryId: unreadableRepositoryId, projectId }),
+  },
+  // Never connected, so an allowed call changes nothing.
+  disconnectRepository: {
+    rule: typeManagers,
+    run: (actor) => codeHostConnectionsModule.disconnectRepository(db(), actor, { repositoryId, projectId }),
+  },
+  syncAgain: {
+    rule: typeManagers,
+    run: (actor) => codeHostConnectionsModule.syncAgain(db(), actor, { repositoryId: unreadableRepositoryId }),
+  },
+  refreshFromGitHub: { rule: typeManagers, run: (actor) => codeHostConnectionsModule.refreshFromGitHub(db(), actor) },
   logWork: { rule: members, run: (actor) => badLog(itemId)(actor) },
   correctWorkLog: {
     rule: authorOrAdmin,
@@ -1325,6 +1360,14 @@ const restrictedOperations: Record<string, Operation> = {
     run: (actor) => commentsModule.findCommentPeople(db(), actor, { itemId: restrictedId, query: "te" }),
   },
   listWorkLogs: { rule: restricted, run: (actor) => workLogsModule.listWorkLogs(db(), actor, restrictedId) },
+  getItemDevelopment: {
+    rule: restricted,
+    run: (actor) => developmentModule.getItemDevelopment(db(), actor, { itemId: restrictedId, webUrl: "https://github.com" }),
+  },
+  "getItemDevelopment of a subtask": {
+    rule: restricted,
+    run: (actor) => developmentModule.getItemDevelopment(db(), actor, { itemId: restrictedSubtaskId, webUrl: "https://github.com" }),
+  },
   logWork: { rule: restricted, run: (actor) => badLog(restrictedId)(actor) },
   correctWorkLog: {
     rule: restrictedAuthor,
@@ -1604,6 +1647,25 @@ beforeAll(async () => {
   photoOwnerId = photoOwner.user.id;
   await profilesModule.setMyPhoto(db(), files, photoOwner.actor, parts(PNG));
 
+  // GitHub repositories, for the organization's GitHub settings (Phase 23 D6).
+  const [installation] = await db()
+    .insert(codeHostInstallations)
+    .values({ organizationId, githubInstallationId: Math.floor(Math.random() * 2 ** 31), accountLogin: "acme", accountType: "Organization" })
+    .returning({ id: codeHostInstallations.id });
+  const repositoryRow = (available: boolean) =>
+    db()
+      .insert(codeHostRepositories)
+      .values({
+        organizationId,
+        installationId: installation.id,
+        githubRepositoryId: Math.floor(Math.random() * 2 ** 31),
+        fullName: `acme/${randomUUID().slice(0, 8)}`,
+        available,
+      })
+      .returning({ id: codeHostRepositories.id });
+  repositoryId = (await repositoryRow(true))[0].id;
+  unreadableRepositoryId = (await repositoryRow(false))[0].id;
+
   const ended = await actorFor(plain.user);
   await db()
     .update(userSessions)
@@ -1632,6 +1694,8 @@ afterAll(() => setRequireTwoStep(false));
 
 // Helpers for other commands inside a transaction, never called with a request's actor.
 const notProtected = [
+  // Phase 23: the refusal's class.
+  "CodeHostRefusedError",
   // Phase 19: the clean-up job, the lookups of a job's batch, and a cell's text.
   "cleanUpImports",
   "exportCell",
@@ -1786,6 +1850,8 @@ it("covers every exported operation", () => {
     deleteProjectModule,
     exportItemsModule,
     importCsvModule,
+    codeHostConnectionsModule,
+    developmentModule,
   ].flatMap((module) =>
     Object.entries(module)
       .filter(([, value]) => typeof value === "function" || Array.isArray(value))
@@ -2019,6 +2085,8 @@ describe("a hidden item and a missing one give the same response (D4)", () => {
       }),
     findCommentPeople: (actor, id) => commentsModule.findCommentPeople(db(), actor, { itemId: id, query: "te" }),
     listWorkLogs: (actor, id) => workLogsModule.listWorkLogs(db(), actor, id),
+    // Phase 23: GitHub activity on a hidden item and a missing one (D14).
+    getItemDevelopment: (actor, id) => developmentModule.getItemDevelopment(db(), actor, { itemId: id, webUrl: "https://github.com" }),
     logWork: (actor, id) => badLog(id)(actor),
     correctWorkLog: (actor, id) =>
       workLogsModule.correctWorkLog(db(), actor, { logId: id === restrictedId ? restrictedLogId : id, replacement: null }),

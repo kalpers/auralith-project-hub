@@ -102,6 +102,26 @@ const envSchema = z.object({
   ),
   // Where pg_dump and pg_restore are, if not on PATH (Phase 20 D24, C5).
   POSTGRES_BIN_DIR: optionalText,
+  // The GitHub integration is off when GITHUB_APP_ID is empty (Phase 23 D3). The three secrets are
+  // set together. The private key is read from a file, never from the environment itself.
+  GITHUB_APP_ID: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().regex(/^\d{1,12}$/, { error: "must be the App's numeric ID" }).optional(),
+  ),
+  GITHUB_APP_PRIVATE_KEY_FILE: optionalText,
+  GITHUB_WEBHOOK_SECRET: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(20, { error: "must be at least 20 characters" }).optional(),
+  ),
+  // GitHub Enterprise Server sets both, such as https://github.example.com/api/v3 and https://github.example.com.
+  GITHUB_API_URL: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    httpUrl.default("https://api.github.com"),
+  ),
+  GITHUB_WEB_URL: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    httpUrl.default("https://github.com"),
+  ),
   // Only tests read this: a local S3 gateway (D5).
   TEST_S3_ENDPOINT: z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -124,6 +144,16 @@ const envSchema = z.object({
   }
   if (value.RATE_LIMITS === "off" && !isLoopbackUrl(value.APP_BASE_URL)) {
     needed("RATE_LIMITS", "may be off only when APP_BASE_URL is on loopback");
+  }
+  const github = [value.GITHUB_APP_ID, value.GITHUB_APP_PRIVATE_KEY_FILE, value.GITHUB_WEBHOOK_SECRET];
+  if (github.some(Boolean) && !github.every(Boolean)) {
+    for (const [name, set] of [
+      ["GITHUB_APP_ID", value.GITHUB_APP_ID],
+      ["GITHUB_APP_PRIVATE_KEY_FILE", value.GITHUB_APP_PRIVATE_KEY_FILE],
+      ["GITHUB_WEBHOOK_SECRET", value.GITHUB_WEBHOOK_SECRET],
+    ] as const) {
+      if (!set) needed(name, "must be set with the other GitHub settings");
+    }
   }
   if (value.SMTP_HOST && !value.SMTP_FROM) {
     context.addIssue({ code: "custom", path: ["SMTP_FROM"], message: "must be set with SMTP_HOST" });

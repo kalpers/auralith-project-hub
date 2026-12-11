@@ -13,6 +13,7 @@ export const ADMIN_PLACES = [
   { href: "/admin/link-types", label: "Link types", permission: "lists.manage" },
   { href: "/admin/audit", label: "Audit log", permission: "audit.view" },
   { href: "/admin/archived-projects", label: "Archived projects", permission: "projects.delete" },
+  { href: "/admin/github", label: "GitHub", permission: "code-hosts.manage" },
   {
     href: "/admin/settings",
     label: "Organization settings",

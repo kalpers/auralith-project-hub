@@ -251,7 +251,21 @@ Approved by the owner as recommended, 2026-12-02:
 | ID | Decision |
 |---|---|
 | 18.1 | A Knowledge Hub page address pasted into a work item shows as a plain link. Deeper integration (shared sign-in, previews, creating a page from an item) comes later. |
-| 18.2 | Links to commits and pull requests in a code host come later. |
+| 18.2 | Links to commits and pull requests in GitHub: see area 19 (Phase 23). Other code hosts come later. |
 | 18.3 | A public API and webhooks come later, after SSO. |
 | 18.4 | AI features come later, optional and off by default. |
 | 18.5 | A service desk, forms and goals are not planned. |
+
+## Area 19: Code host integration
+
+Approved by the owner on 2026-12-11, from the Phase 23 plan (its D numbers are in brackets):
+
+| ID | Decision |
+|---|---|
+| 19.1 | GitHub.com and GitHub Enterprise Server, through a read-only GitHub App that each installation creates. Its settings live in the environment, and the integration is off when they are empty. (D1 to D3) |
+| 19.2 | Updates arrive by signed webhooks. Connecting a repository, or "Sync again", catches up on the last 90 days. (D4, D5) |
+| 19.3 | Organization admins (`code-hosts.manage`) connect repositories to one or more projects. Project admins see them read-only. (D6, D7, D25) |
+| 19.4 | Branch names, commit messages and pull request titles that name an item key link to that item, if its project is connected to the repository. Old keys resolve. (D8 to D10) |
+| 19.5 | No email addresses, code or diffs are stored. GitHub text shows as plain text. (D11, D12) |
+| 19.6 | An item's Development panel shows its pull requests, branches and commits to anyone who can view the item, live. (D14, D15, D20) |
+| 19.7 | No status changes from commits or merges, no account matching, no notifications, no history rows. Board, list, filter and report use comes later. (D17 to D21) |

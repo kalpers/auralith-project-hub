@@ -13,6 +13,8 @@ node_modules/
 
 # Production backups taken into the deploy folder
 /deploy/backups/
+# The GitHub App's private key on a production server
+/deploy/github/
 
 # Test output
 /coverage/

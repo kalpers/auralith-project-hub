@@ -1,6 +1,8 @@
+import { createPrivateKey } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { getEnv, isLoopbackUrl } from "./env";
+import { ConfigurationError, getEnv, isLoopbackUrl } from "./env";
 
 /** Auth.js reads its own address from NEXTAUTH_URL. It must match APP_BASE_URL. */
 export function configureAuthUrl(): void {
@@ -100,4 +102,58 @@ export function isScanningEnabled(): boolean {
 /** Tests only: the local S3 gateway (D5). */
 export function getTestS3Endpoint(): string {
   return getEnv().TEST_S3_ENDPOINT;
+}
+
+export type GitHubSettings = {
+  appId: string;
+  /** PEM text, read once from GITHUB_APP_PRIVATE_KEY_FILE. Never logged. */
+  privateKey: string;
+  webhookSecret: string;
+  /** Without a trailing slash, such as https://api.github.com. */
+  apiUrl: string;
+  /** Where GitHub's own pages are. Only links under it are shown (Phase 23 D12). */
+  webUrl: string;
+};
+
+let githubKey: { file: string; pem: string } | undefined;
+
+/**
+ * Undefined when the GitHub integration is off (Phase 23 D3). The key file is read here, the only
+ * place settings are read, and a missing or unreadable one names the variable, never the file's text.
+ */
+export function getGitHubSettings(): GitHubSettings | undefined {
+  const env = getEnv();
+  if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY_FILE || !env.GITHUB_WEBHOOK_SECRET) return undefined;
+  const file = path.resolve(/*turbopackIgnore: true*/ env.GITHUB_APP_PRIVATE_KEY_FILE);
+  if (githubKey?.file !== file) {
+    let pem: string;
+    try {
+      pem = readFileSync(file, "utf8");
+      createPrivateKey(pem);
+    } catch {
+      throw new ConfigurationError(
+        "GITHUB_APP_PRIVATE_KEY_FILE must name a readable PEM private key",
+        ["GITHUB_APP_PRIVATE_KEY_FILE"],
+      );
+    }
+    githubKey = { file, pem };
+  }
+  return {
+    appId: env.GITHUB_APP_ID,
+    privateKey: githubKey.pem,
+    webhookSecret: env.GITHUB_WEBHOOK_SECRET,
+    apiUrl: env.GITHUB_API_URL.replace(/\/+$/, ""),
+    webUrl: env.GITHUB_WEB_URL.replace(/\/+$/, ""),
+  };
+}
+
+/** Whether the GitHub integration is on, without reading the key. */
+export function isGitHubEnabled(): boolean {
+  const env = getEnv();
+  return Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY_FILE && env.GITHUB_WEBHOOK_SECRET);
+}
+
+/** GitHub's web address, for checking stored links even while the integration is off. */
+export function gitHubWebUrl(): string {
+  return getEnv().GITHUB_WEB_URL.replace(/\/+$/, "");
 }

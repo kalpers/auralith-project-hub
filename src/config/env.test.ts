@@ -46,6 +46,26 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, ...values })).toThrow(name);
   });
 
+  it("turns GitHub on only with all three of its settings (Phase 23 D3)", () => {
+    expect(parseEnv(valid).GITHUB_APP_ID).toBeUndefined();
+    expect(parseEnv(valid)).toMatchObject({
+      GITHUB_API_URL: "https://api.github.com",
+      GITHUB_WEB_URL: "https://github.com",
+    });
+    const github = {
+      GITHUB_APP_ID: "12345",
+      GITHUB_APP_PRIVATE_KEY_FILE: ".local/github-app.pem",
+      GITHUB_WEBHOOK_SECRET: "a-webhook-secret-of-some-length",
+    };
+    expect(parseEnv({ ...valid, ...github }).GITHUB_APP_ID).toBe("12345");
+    for (const name of Object.keys(github)) {
+      expect(() => parseEnv({ ...valid, ...github, [name]: "" })).toThrow(name);
+    }
+    expect(() => parseEnv({ ...valid, ...github, GITHUB_APP_ID: "app" })).toThrow("GITHUB_APP_ID");
+    expect(() => parseEnv({ ...valid, ...github, GITHUB_WEBHOOK_SECRET: "short" })).toThrow("GITHUB_WEBHOOK_SECRET");
+    expect(() => parseEnv({ ...valid, GITHUB_API_URL: "ftp://x" })).toThrow("GITHUB_API_URL");
+  });
+
   it("checks the owner's URLs are database URLs, and treats an empty one as unset", () => {
     expect(() => parseEnv({ ...valid, MIGRATION_DATABASE_URL: "mysql://x@y/z" })).toThrow("MIGRATION_DATABASE_URL");
     expect(() => parseEnv({ ...valid, TEST_MIGRATION_DATABASE_URL: "x" })).toThrow("TEST_MIGRATION_DATABASE_URL");

@@ -1,4 +1,4 @@
-import { getEmailSettings } from "@/config/runtime";
+import { getEmailSettings, getGitHubSettings } from "@/config/runtime";
 import { getDatabase } from "@/db";
 import { createMailer } from "@/infrastructure/email/mailer";
 import { deleteExpiredIdempotencyKeys } from "@/infrastructure/idempotency/run-idempotent";
@@ -7,6 +7,10 @@ import { deleteOldFinishedJobs, runJobs } from "@/infrastructure/jobs/run-jobs";
 import { deleteOldDeliveredEvents, dispatchOutbox } from "@/infrastructure/outbox/dispatch-outbox";
 import { getFileStorage } from "@/infrastructure/files/file-storage";
 import { createAccountEmailHandlers } from "@/modules/auth/account-emails";
+import { createCodeHostHandlers } from "@/modules/code-hosts/code-host-events";
+import { codeHostEventDefinitions } from "@/modules/code-hosts/code-host-event-definitions";
+import { deleteOldDeliveries } from "@/modules/code-hosts/deliveries";
+import { GitHubClient } from "@/modules/code-hosts/github-client";
 import { accountEventDefinitions } from "@/modules/auth/account-events";
 import { deleteOldSessions } from "@/modules/auth/sessions";
 import { removeLeftoverUploads } from "@/modules/files/attachments";
@@ -63,6 +67,17 @@ async function runNotificationEmail(): Promise<void> {
   await dispatchOutbox(getDatabase(), notificationEventDefinitions, handlers, { events: Object.keys(handlers) });
 }
 
+/**
+ * GitHub deliveries, catch-ups and refreshes (Phase 23 D4, D5), with their own claim, so a slow GitHub
+ * holds up nothing else. With the integration off, they wait (D27).
+ */
+async function runCodeHosts(): Promise<void> {
+  const settings = getGitHubSettings();
+  if (!settings) return;
+  const handlers = createCodeHostHandlers(getDatabase(), new GitHubClient(settings));
+  await dispatchOutbox(getDatabase(), codeHostEventDefinitions, handlers, { events: Object.keys(handlers) });
+}
+
 /** Due date reminders, hourly (D12). */
 async function runReminders(): Promise<void> {
   await remindDueItems(getDatabase(), { emailEnabled: Boolean(getEmailSettings()) });
@@ -89,6 +104,8 @@ async function cleanUp(): Promise<void> {
   await purgeExpiredTrash(database);
   // Unfinished uploads after a day, finished imports after a week (Phase 19 C6, D19).
   await cleanUpImports(database);
+  // GitHub webhook deliveries after 30 days (Phase 23 D13).
+  await deleteOldDeliveries(database);
 }
 
 /** Starts the outbox, job runner and cleanup in this process, once (Phase 2 D15). */
@@ -100,6 +117,7 @@ export function startBackgroundWorker(): void {
   repeat("file-removals", runFileRemovals, POLL_MS);
   repeat("announcements", runAnnouncements, POLL_MS);
   repeat("notification-email", runNotificationEmail, POLL_MS);
+  repeat("code-hosts", runCodeHosts, POLL_MS);
   repeat("reminders", runReminders, REMINDER_MS);
   repeat("cleanup", cleanUp, CLEANUP_MS);
 }

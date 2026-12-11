@@ -1,4 +1,5 @@
 import { rebalanceKinds } from "@/modules/boards/item-ranks";
+import { codeHostJobKinds } from "@/modules/code-hosts/disconnect-job";
 import { searchJobKinds } from "@/modules/search/entries";
 import { statusMoveKinds } from "@/modules/workflows/status-move-job";
 import { bulkEditKinds } from "@/workflows/bulk-edit";
@@ -21,4 +22,5 @@ export const jobKinds: JobKinds = {
   ...releaseJobKinds,
   ...deleteProjectJobKinds,
   ...importJobKinds,
+  ...codeHostJobKinds,
 };

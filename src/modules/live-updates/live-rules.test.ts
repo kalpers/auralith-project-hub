@@ -33,6 +33,26 @@ describe("which streams an event concerns", () => {
   });
 });
 
+describe("GitHub activity (Phase 23 D17, D20)", () => {
+  it("reaches only the item's own screen, not lists or its parent's screen", () => {
+    expect(concerns(screen, event({ change: "development" }))).toBe(true);
+    expect(concerns(list, event({ change: "development" }))).toBe(false);
+    expect(concerns(screen, event({ itemId: subtask, parentId: item, change: "development" }))).toBe(false);
+  });
+
+  it("is sent as a plain change to a reader who can view the item, and closes the screen of one who can't", () => {
+    expect(routeItemEvent(screen, event({ change: "development" }), true)).toEqual({
+      message: { type: "item.changed", itemId: item },
+      close: false,
+    });
+    expect(routeItemEvent(screen, event({ change: "development" }), false)).toEqual({
+      message: { type: "access.lost" },
+      close: true,
+    });
+    expect(routeItemEvent(list, event({ change: "development" }), true)).toBeNull();
+  });
+});
+
 describe("what a reader is sent (D18, D19)", () => {
   it("tells a reader who can view the item that it changed, by ID only", () => {
     expect(routeItemEvent(list, event(), true)).toEqual({

@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArrowUpDown, CircleCheck, Link2, ScrollText, Building2, ListPlus, Settings, Shapes, Users, UsersRound } from "lucide-react";
+import { Archive, ArrowUpDown, CircleCheck, Link2, ScrollText, Building2, ListPlus, Settings, Shapes, Users, UsersRound, GitBranch } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -15,6 +15,7 @@ const ICONS = {
   "/admin/link-types": Link2,
   "/admin/audit": ScrollText,
   "/admin/archived-projects": Archive,
+  "/admin/github": GitBranch,
   "/admin/settings": Settings,
 };
 

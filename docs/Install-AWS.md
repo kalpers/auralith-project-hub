@@ -225,6 +225,10 @@ SMTP_FROM=Auralith Projects <projects@example.com>
 
 Run `docker compose up -d --wait` again to apply it.
 
+## GitHub (optional)
+
+Set it up as in "GitHub" in `docs/Install-Docker.md`, with the key in `/srv/auralith/deploy/github`. GitHub sends deliveries to the site from the internet, which the `auralith-app` security group already allows on 443. Don't limit 443 to your own addresses while the integration is on: deliveries would stop, and there is no regular polling to make up for them, only "Sync again" on the GitHub admin screen.
+
 ## 10. Backups
 
 Take the app's backup every day, as `docs/Backups.md` describes in "With Docker Compose", and copy it off the instance, such as to a second bucket that only backups use:

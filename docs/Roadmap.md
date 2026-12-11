@@ -29,8 +29,11 @@
 | 20 | Hardening: audit viewer, retention, rate limits, security headers, backups (port) | 16.2, 16.3, 17.3 |
 | 21 | Full end-to-end and load validation | Canonical scenario |
 | 22 | Installation and release: production Compose, AWS guide, contributor docs, public repository | v1 release |
+| 23 | GitHub integration: branches, commits and pull requests linked to work items by key | 19 |
 
-The Later items in `Feature-Walkthrough.md`, including Knowledge Hub integration, SSO, automation rules, public API and webhooks, and AI features, have no fixed order.
+Order from 2026-12-11 (owner's decision): Phase 23 is built next. The rest of Phase 21 (load fix, validation, report) and Phase 22's review and v1 release follow it, so v1 includes Phase 23.
+
+The Later items in `Feature-Walkthrough.md`, including Knowledge Hub integration, SSO, automation rules, public API and webhooks, other code hosts and AI features, have no fixed order.
 
 ## Why this order
 

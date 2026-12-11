@@ -9,10 +9,11 @@ This file is the architecture contract. `docs/Feature-Walkthrough.md` holds the 
 ## 1. Scope
 
 - One organization per installation, with many SBUs. 10 to 100 users.
-- Every page, file and API needs sign-in, except sign-in itself, invitation, password reset and the health check.
+- Every page, file and API needs sign-in, except sign-in itself, invitation, password reset, the health check, and the GitHub webhook receiver (`POST /api/integrations/github/webhook`), which accepts only requests signed with the configured webhook secret and answers 404 when the integration is off (Phase 23 C2).
 - Original design and text. No Atlassian branding, icons, colors or copy.
 - License: AGPL-3.0.
 - Not in v1: guests, SSO, automation rules, public API, AI features. Not planned: Jira import, service desk, forms, goals.
+- The GitHub integration (Phase 23) adds one inbound receiver for one provider. It is not a public API and sends no webhooks out (Phase 23 C3).
 
 ## 2. Technology
 
@@ -59,7 +60,7 @@ Browser --HTTPS--> Proxy (Caddy, TLS) --HTTP (pages, actions)--> Web process (Ne
 
 ## 5. Modules
 
-`organization`, `auth`, `sbus`, `groups`, `projects`, `permissions`, `work-items`, `workflows`, `fields`, `boards`, `sprints`, `releases`, `comments`, `history`, `time-tracking`, `files`, `search`, `filters`, `notifications`, `reports`, `dashboards`, `home`, `live-updates`, `import-export`, `auditing`.
+`organization`, `auth`, `sbus`, `groups`, `projects`, `permissions`, `work-items`, `workflows`, `fields`, `boards`, `sprints`, `releases`, `comments`, `history`, `time-tracking`, `files`, `search`, `filters`, `notifications`, `reports`, `dashboards`, `home`, `live-updates`, `import-export`, `auditing`, `code-hosts` (GitHub only, Phase 23 C4).
 
 Flow: `UI -> HTTP boundary -> command/query or workflow -> domain service -> repository -> Drizzle -> PostgreSQL`.
 

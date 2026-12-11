@@ -18,5 +18,6 @@ playwright-report/
 test-results/
 blob-report/
 backups/
+deploy/github/
 *.log
 *.tsbuildinfo

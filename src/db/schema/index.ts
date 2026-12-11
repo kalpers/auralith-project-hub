@@ -3,6 +3,7 @@ export * from "./account-notices";
 export * from "./audit-events";
 export * from "./background-jobs";
 export * from "./boards";
+export * from "./code-hosts";
 export * from "./comments";
 export * from "./dashboards";
 export * from "./fields";

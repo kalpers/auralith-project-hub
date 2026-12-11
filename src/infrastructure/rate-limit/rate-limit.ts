@@ -13,6 +13,8 @@ export const LIMITS = {
   "sign-in": { by: "address", limit: 30, windowMs: 15 * MINUTE },
   "account-links": { by: "address", limit: 10, windowMs: 15 * MINUTE },
   address: { by: "address", limit: 600, windowMs: MINUTE },
+  // GitHub's webhooks, counted together under one key (Phase 23 D23).
+  "code-host-webhook": { by: "address", limit: 600, windowMs: MINUTE },
   // By person.
   comment: { by: "person", limit: 30, windowMs: MINUTE },
   upload: { by: "person", limit: 60, windowMs: 60 * MINUTE },

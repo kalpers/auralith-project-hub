@@ -2,7 +2,10 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { getImport, listImports } from "@/workflows/import-csv";
+import { gitHubWebUrl } from "@/config/runtime";
 import { getDatabase } from "@/db";
+import { getGitHubSetup, listProjectRepositories } from "@/modules/code-hosts/connections";
+import { getItemDevelopment } from "@/modules/code-hosts/development";
 import { AppError } from "@/infrastructure/errors/app-error";
 import { getGroup, listOrganizationGroups, listSbuGroups } from "@/modules/groups/groups";
 import { searchPeople } from "@/modules/organization/people";
@@ -220,6 +223,16 @@ export const loadProjectLifecyclePage = (actor: Actor, key: string) =>
     return { project };
   });
 
+/** The GitHub settings screen, for people with `code-hosts.manage` (Phase 23 D25). */
+export const loadGitHubPage = (actor: Actor) => loadForPage(() => getGitHubSetup(getDatabase(), actor));
+
+/** A project's connected repositories, read only, for people who administer it (Phase 23 D25). */
+export const loadProjectRepositoriesPage = (actor: Actor, key: string) =>
+  loadForPage(async () => {
+    const project = await administeredProject(actor, key);
+    return { project, repositories: await listProjectRepositories(getDatabase(), actor, project.id) };
+  });
+
 /** Archived projects, for the organization admin who deletes them (1.6, C3). */
 export const loadArchivedProjectsPage = (actor: Actor) =>
   loadForPage(() => listArchivedProjects(getDatabase(), actor));
@@ -291,7 +304,7 @@ export const loadCreateItemPage = (actor: Actor, key: string, parentKey: string)
 export const loadItemPage = (
   actor: Actor,
   key: { projectKey: string; number: number },
-  options: { children?: number; comments?: number; order?: CommentOrder } = {},
+  options: { children?: number; comments?: number; order?: CommentOrder; commits?: number } = {},
 ) =>
   loadForPage(async () => {
     const item = await getItem(getDatabase(), actor, key, options);
@@ -310,6 +323,12 @@ export const loadItemPage = (
       workLogs: await listWorkLogs(getDatabase(), actor, item.id),
       // Watching (11.1, Phase 13 D1, D4).
       watch: await getItemWatch(getDatabase(), actor, item.id),
+      // GitHub activity (Phase 23 D15).
+      development: await getItemDevelopment(getDatabase(), actor, {
+        itemId: item.id,
+        commits: options.commits,
+        webUrl: gitHubWebUrl(),
+      }),
       // Not in an archived project, where nothing can be changed (Phase 18 D2).
       restriction: item.permissions.includes("items.edit") && !item.project.archived
         ? await getItemRestriction(getDatabase(), actor, item.id)

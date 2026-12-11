@@ -17,3 +17,8 @@ it("reports database health", async () => {
     }),
   ).toBe(false);
 });
+
+it("runs with JIT compilation off, which the permission queries would otherwise trigger on every call", async () => {
+  const rows = await getDatabase().execute(sql`select current_setting('jit') as jit`);
+  expect(rows[0]).toMatchObject({ jit: "off" });
+});

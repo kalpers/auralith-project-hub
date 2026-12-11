@@ -15,7 +15,8 @@ import { contentSecurityPolicy, STRICT_TRANSPORT_SECURITY } from "./http/securit
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (pathname !== "/api/health") {
+  // The webhook receiver has its own limit, as GitHub sends from many shared addresses (Phase 23 D23).
+  if (pathname !== "/api/health" && pathname !== "/api/integrations/github/webhook") {
     try {
       enforceLimit("address", { address: clientAddress(request.headers) });
     } catch (error) {

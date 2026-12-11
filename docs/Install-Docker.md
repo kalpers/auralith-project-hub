@@ -87,6 +87,17 @@ docker compose --profile database --profile clamav up -d --wait
 
 with `CLAMAV_HOST=clamav` in `.env`. ClamAV downloads its signatures when it starts, which takes a few minutes; uploads are refused until it answers. `CLAMAV_STREAM_MAX_LENGTH` must be at least the largest upload allowed in Administration, or larger files are refused.
 
+## GitHub
+
+To show branches, commits and pull requests on work items, create a GitHub App and set the `GITHUB_*` settings in `.env`, as `docs/GitHub-Integration.md` describes. Put the App's private key in the `github` folder beside `compose.yml` (`GITHUB_KEY_DIRECTORY`), readable by user 1000:
+
+```
+mkdir -p github && cp ~/app.private-key.pem github/app.pem
+sudo chown 1000:1000 github/app.pem && chmod 600 github/app.pem
+```
+
+and set `GITHUB_APP_PRIVATE_KEY_FILE=/run/github/app.pem`. GitHub must reach the site's address over HTTPS with a certificate it trusts, so `CADDY_TLS=internal` doesn't work for this. Run `docker compose up -d --wait` again to apply it.
+
 ## Behind another proxy or a load balancer
 
 Caddy can be replaced by your own reverse proxy or an AWS load balancer that ends TLS. Then:

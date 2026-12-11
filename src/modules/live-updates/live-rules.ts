@@ -20,6 +20,8 @@ export type Delivery = { message: LiveMessage; close: boolean } | null;
 /** Whether an item event concerns a stream at all, before anyone's access is checked. */
 export function concerns(topic: Topic, event: ItemEvent): boolean {
   if (topic.kind === "user" || topic.projectId !== event.projectId) return false;
+  // GitHub activity shows only on the item's own screen (Phase 23 D17, D20).
+  if (event.change === "development") return topic.kind === "item" && event.itemId === topic.itemId;
   return topic.kind === "project" || event.itemId === topic.itemId || event.parentId === topic.itemId;
 }
 

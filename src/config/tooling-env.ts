@@ -126,8 +126,19 @@ export function testWebProcessEnv(mode: "dev" | "start"): NodeJS.ProcessEnv {
     CLAMAV_HOST: "",
     // Browser tests sign in and click far faster than a person (Phase 20 D16). Loopback only.
     RATE_LIMITS: "off",
+    // GitHub is the fake one the browser test server starts, never the real one (Phase 23 D30).
+    GITHUB_APP_ID: "4242",
+    GITHUB_APP_PRIVATE_KEY_FILE: TEST_GITHUB_KEY_FILE,
+    GITHUB_WEBHOOK_SECRET: TEST_GITHUB_WEBHOOK_SECRET,
+    GITHUB_API_URL: `http://127.0.0.1:${TEST_GITHUB_PORT}`,
+    GITHUB_WEB_URL: "https://github.com",
   };
 }
+
+/** The fake GitHub for browser tests: its port, the App key it accepts and the webhook secret (Phase 23 D30). */
+export const TEST_GITHUB_PORT = 7073;
+export const TEST_GITHUB_KEY_FILE = ".local/test-github-app.pem";
+export const TEST_GITHUB_WEBHOOK_SECRET = "browser-test-webhook-secret-not-real";
 
 /** Where the load test keeps its data, backup and results (Phase 21 D5, D8). Ignored by git. */
 export const LOAD_FOLDER = ".local/load";

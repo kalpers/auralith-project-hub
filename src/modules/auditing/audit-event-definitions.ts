@@ -219,6 +219,13 @@ export const auditEventDefinitions = {
     filters: z.array(z.enum(["from", "to", "kind", "actor", "target", "sbu"])).max(6),
     scope: z.enum(["organization", "sbu"]),
   }),
+  // Phase 23 D26: IDs only, never secrets, tokens, commit messages or titles.
+  "code-hosts.repository-connected": z.strictObject({ projectId: z.uuid() }),
+  "code-hosts.repository-disconnected": z.strictObject({ projectId: z.uuid() }),
+  "code-hosts.sync-requested": none,
+  "code-hosts.refresh-requested": none,
+  "code-hosts.installation-added": none,
+  "code-hosts.installation-removed": none,
 } as const;
 
 export type AuditEventName = keyof typeof auditEventDefinitions;

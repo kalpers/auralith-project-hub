@@ -14,7 +14,10 @@ const store = globalThis as typeof globalThis & { auralithProjectsConnection?: C
 /** The application database. Connections open on the first query. */
 export function getDatabase(): Database {
   if (!store.auralithProjectsConnection) {
-    const client = postgres(getEnv().DATABASE_URL, { max: 10, connect_timeout: 10 });
+    // JIT is off: the permission checks make the planner's cost estimates huge, so PostgreSQL
+    // compiled about 1,000 functions for one notification count (720 ms of a 764 ms statement).
+    // Every query here is short and indexed, so compiling never pays back (Phase 21 load run).
+    const client = postgres(getEnv().DATABASE_URL, { max: 10, connect_timeout: 10, connection: { jit: "off" } });
     store.auralithProjectsConnection = { client, database: drizzle(client, { schema }) };
   }
 
