@@ -29,7 +29,6 @@
 | 20 | Hardening: audit viewer, retention, rate limits, security headers, backups (port) | 16.2, 16.3, 17.3 |
 | 21 | Full end-to-end and load validation | Canonical scenario |
 | 22 | Installation and release: production Compose, AWS guide, contributor docs, public repository | v1 release |
-| 23 | Jira import | 17.4 |
 
 The Later items in `Feature-Walkthrough.md`, including Knowledge Hub integration, SSO, automation rules, public API and webhooks, and AI features, have no fixed order.
 

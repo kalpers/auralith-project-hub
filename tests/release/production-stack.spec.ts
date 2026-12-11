@@ -26,9 +26,25 @@ let first: Page;
 let second: Page;
 let itemUrl: string;
 
+/**
+ * Chromium aborts a navigation with ERR_NETWORK_CHANGED when Docker adds or removes a network
+ * interface on the runner, which happens whenever the stack is recreated. Only that error is retried.
+ */
+async function gotoAfterNetworkChange(page: Page, path: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await page.goto(path);
+      return;
+    } catch (error) {
+      if (attempt >= 5 || !String(error).includes("ERR_NETWORK_CHANGED")) throw error;
+      await page.waitForTimeout(1_000);
+    }
+  }
+}
+
 async function signIn(browser: Browser): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
-  await page.goto("/sign-in");
+  await gotoAfterNetworkChange(page, "/sign-in");
   await page.getByLabel("Email").fill(ADMIN);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -159,7 +175,7 @@ test("a backup taken with the tools restores into a fresh stack", async ({ brows
   expect(migrateExitCode()).toBe(0);
 
   const page = await signIn(browser);
-  await page.goto(itemUrl);
+  await gotoAfterNetworkChange(page, itemUrl);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(SUMMARY, SAVED);
   expect(await downloadText(page)).toBe(FILE_TEXT);
 });

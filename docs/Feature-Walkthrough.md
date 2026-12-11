@@ -22,7 +22,7 @@ Each area below lists proposed decisions with IDs (such as 4.3), which later pla
 | 14. Reports and dashboards | Burndown, velocity, sprint report, cumulative flow, created vs resolved; dashboards with gadgets | Custom report builder, chart export | Yes, 2026-12-02 |
 | 15. Home and profiles | Your work: assigned, reported, watched, recent; profiles | Personal analytics | Yes, 2026-12-02 |
 | 16. Administration | Users, groups, password reset, two-step, audit log, settings, global lists (types, priorities, resolutions) | SSO, automation rules | Yes, 2026-12-02 |
-| 17. Import and export | CSV export of filter results, CSV import into a project | Jira import, Excel export, backups in the app | Yes, 2026-12-02 |
+| 17. Import and export | CSV export of filter results, CSV import into a project | Excel export, backups in the app | Yes, 2026-12-02 |
 | 18. Other | Plain links to Knowledge Hub pages | Knowledge Hub integration, code host integration, public API and webhooks, AI features (service desk, forms and goals: No) | Yes, 2026-12-02 |
 
 ## Area 1: Projects and SBUs
@@ -243,7 +243,6 @@ Approved by the owner as recommended, 2026-12-02:
 | 17.1 | Export the current filter or list to CSV, only items the person can view, with the columns shown. |
 | 17.2 | Import CSV into one project, with a preview, field mapping and a dry run. It runs as a background job. |
 | 17.3 | Documented, tested backup scripts cover the database and files together. |
-| 17.4 | Jira import is the first phase after v1. |
 
 ## Area 18: Other
 

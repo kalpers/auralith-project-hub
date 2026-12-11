@@ -12,7 +12,7 @@ This file is the architecture contract. `docs/Feature-Walkthrough.md` holds the 
 - Every page, file and API needs sign-in, except sign-in itself, invitation, password reset and the health check.
 - Original design and text. No Atlassian branding, icons, colors or copy.
 - License: AGPL-3.0.
-- Not in v1: guests, SSO, automation rules, public API, Jira import, AI features. Not planned: service desk, forms, goals.
+- Not in v1: guests, SSO, automation rules, public API, AI features. Not planned: Jira import, service desk, forms, goals.
 
 ## 2. Technology
 
