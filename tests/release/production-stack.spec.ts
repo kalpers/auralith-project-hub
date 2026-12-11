@@ -1,3 +1,5 @@
+import http from "node:http";
+
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { compose, emptyBackupFolder, migrateExitCode, removeStack, startStack, tools } from "./stack";
@@ -44,6 +46,18 @@ async function downloadText(page: Page): Promise<string> {
   return page.evaluate(async (address) => (await fetch(address)).text(), href);
 }
 
+/** One plain HTTP request to the proxy on port 80, for the test host name, without following redirects. */
+function plainHttp(path: string): Promise<{ status: number; location: string | undefined }> {
+  return new Promise((resolve, reject) => {
+    const request = http.get({ host: "127.0.0.1", port: 80, path, headers: { host: "projects.test" } }, (response) => {
+      response.resume();
+      resolve({ status: response.statusCode ?? 0, location: response.headers.location });
+    });
+    request.setTimeout(10_000, () => request.destroy(new Error("No answer on port 80")));
+    request.on("error", reject);
+  });
+}
+
 test.beforeAll(() => {
   test.setTimeout(600_000);
   removeStack();
@@ -63,9 +77,11 @@ test("migrations ran once as a one-shot service, and the site answers over HTTPS
   expect(response?.headers()["strict-transport-security"]).toContain("max-age=");
   expect(page.url()).toMatch(/^https:\/\//);
 
-  // Plain HTTP is sent to HTTPS by the proxy.
-  const plain = await page.goto("http://projects.test/sign-in");
-  expect(plain?.url()).toMatch(/^https:\/\/projects\.test\/sign-in/);
+  // Plain HTTP is sent to HTTPS by the proxy. Asked from Node rather than the browser: Chromium
+  // aborts a navigation with ERR_NETWORK_CHANGED when Docker changes the runner's interfaces.
+  const plain = await plainHttp("/sign-in");
+  expect(plain.status).toBe(308);
+  expect(plain.location).toBe("https://projects.test/sign-in");
 });
 
 test("the first administrator is made with the tools, and signs in with Secure cookies", async ({ browser }) => {
