@@ -262,6 +262,10 @@ test("4. A move the workflow forbids is refused with the reason", async () => {
 
 test("5. A reader in the SBU finds a story with the filter language and comments; the assignee is notified", async () => {
   const { rae, dan } = people;
+  // Notices go to whoever watches when they are made. Commenting makes the reader watch the story,
+  // so the earlier moves' notices are made first: otherwise, made late, they reach the reader too
+  // and step 6 finds a notice it doesn't expect (a CI run, 2026-12-12).
+  deliverNotices();
   const filter = `project = ${KEY} and summary ~ reef and status = "In progress"`;
   await rae.goto(`/search?q=${encodeURIComponent(filter)}`);
   await expect(results(rae).getByRole("link", { name: "Chart the reef" })).toBeVisible(SAVED);
@@ -387,10 +391,11 @@ test("6. A bug is restricted to a group, and the reader no longer sees it anywhe
   // It was the reader's only one, so the list is now empty, and the bell counts nothing.
   await rae.goto("/notifications?show=all");
   await expect(heading(rae)).toHaveText("Notifications", SAVED);
-  await expect(rae.getByRole("list", { name: "All notifications" })).toHaveCount(0);
-  await expect(rae.getByRole("banner").getByRole("link", { name: /^Notifications/ })).toHaveAccessibleName("Notifications");
+  // The bug first, so a failure tells a leak apart from some other notice.
   await expect(rae.getByRole("main")).not.toContainText(BUG);
   await expect(rae.getByRole("main")).not.toContainText("Leaking hull valve");
+  await expect(rae.getByRole("list", { name: "All notifications" })).toHaveCount(0);
+  await expect(rae.getByRole("banner").getByRole("link", { name: /^Notifications/ })).toHaveAccessibleName("Notifications");
 
   // CSV export of the project's list.
   const exportUrl = `/api/export?project=${KEY}&columns=key,summary`;
