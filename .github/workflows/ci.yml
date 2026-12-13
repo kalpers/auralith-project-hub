@@ -87,6 +87,16 @@ jobs:
       - name: Build the image
         run: docker build -t auralith-project-hub:release-test .
       - run: npx playwright install --with-deps chromium
+      # PostgreSQL and Caddy come from Docker Hub. A pull that broke off mid-download once failed
+      # the whole job, so they are pulled first, with retries; the app's image is the one built above.
+      - name: Pull the stack's images
+        run: |
+          for attempt in 1 2 3; do
+            docker compose --file deploy/compose.yml --env-file tests/release/release.env --profile database pull --quiet --ignore-buildable && exit 0
+            echo "Pull failed (attempt $attempt), trying again in 20 s"
+            sleep 20
+          done
+          exit 1
       - run: npm run test:release
       - name: Stack logs
         if: failure()

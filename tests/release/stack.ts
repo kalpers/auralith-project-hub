@@ -6,11 +6,19 @@ import { chmodSync, mkdirSync, rmSync } from "node:fs";
  * (Phase 22 D18). Its project name keeps it apart from a real install or the development database.
  */
 export function compose(...args: string[]): string {
-  return execFileSync(
-    "docker",
-    ["compose", "--file", "deploy/compose.yml", "--env-file", "tests/release/release.env", "--profile", "database", ...args],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 },
-  );
+  try {
+    return execFileSync(
+      "docker",
+      ["compose", "--file", "deploy/compose.yml", "--env-file", "tests/release/release.env", "--profile", "database", ...args],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 },
+    );
+  } catch (error) {
+    // Only the end of the output: it says why compose stopped. In full, image pull progress
+    // filled the report and hid the cause.
+    const { stderr, stdout } = error as { stderr?: string; stdout?: string };
+    const tail = `${stdout ?? ""}${stderr ?? ""}`.trim().split("\n").slice(-40).join("\n");
+    throw new Error(`docker compose ${args.join(" ")} failed:\n${tail}`, { cause: error });
+  }
 }
 
 /** One of the tools, as an installer runs it: `docker compose run --rm tools <command>`. */
@@ -30,7 +38,7 @@ export function emptyBackupFolder(): void {
 
 /** Starts everything and waits until the web process is healthy behind the proxy. */
 export function startStack(): void {
-  compose("up", "--detach", "--wait", "--wait-timeout", "300");
+  compose("up", "--detach", "--wait", "--wait-timeout", "300", "--quiet-pull");
 }
 
 /** Stops the stack and removes its volumes: the database, files and certificates. */
