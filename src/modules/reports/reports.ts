@@ -5,8 +5,8 @@ import { itemTypes, organizations, projectItemTypes, sprints, workflows, workflo
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import type { Actor } from "@/modules/permissions/authorize";
+import { itemFilter } from "@/modules/permissions/item-access";
 import { requireProjectPermission, type AuthorizedProject } from "@/modules/permissions/project-access";
-import { visibleInProject } from "@/modules/work-items/hierarchy";
 import { formatItemKey } from "@/modules/work-items/item-rules";
 
 import {
@@ -164,7 +164,7 @@ async function browse(tx: Transaction, actor: Actor | null, projectKey: string, 
 
 /** Viewable items of a project, as a condition on `work_items`. */
 function viewable(userId: string, projectId: string): SQL {
-  return and(eq(workItems.projectId, projectId), sql`${workItems.id} in ${visibleInProject(userId, projectId)}`)!;
+  return and(eq(workItems.projectId, projectId), itemFilter(userId, "project.browse", projectId))!;
 }
 
 /** Items of the given types only, when any are chosen (D10 to D12). */

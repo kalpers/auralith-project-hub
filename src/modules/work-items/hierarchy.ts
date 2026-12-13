@@ -8,6 +8,7 @@ import type { Actor } from "@/modules/permissions/authorize";
 import {
   holdsOnItem,
   itemAccess,
+  itemFilter,
   requireItemPermission,
   type ItemRef,
 } from "@/modules/permissions/item-access";
@@ -63,7 +64,7 @@ export async function progressOfEpics(
         eq(workItems.projectId, projectId),
         inArray(workItems.parentId, [...epicIds]),
         eq(itemTypes.level, "standard"),
-        sql`${workItems.id} in ${visibleInProject(userId, projectId)}`,
+        itemFilter(userId, "project.browse", projectId),
       ),
     )
     .groupBy(workItems.parentId);
@@ -103,7 +104,7 @@ export async function listEpicChoices(tx: Transaction, userId: string, projectId
       and(
         eq(workItems.projectId, projectId),
         eq(itemTypes.level, "epic"),
-        sql`${workItems.id} in ${visibleInProject(userId, projectId)}`,
+        itemFilter(userId, "project.browse", projectId),
       ),
     )
     .orderBy(sql`${workflowStatuses.category} = 'done'`, sql`${workItems.rank} collate "C"`)
@@ -235,7 +236,7 @@ export async function epicChildren(
   const where = and(
     eq(workItems.parentId, epicId),
     eq(itemTypes.level, "standard"),
-    sql`${workItems.id} in ${visibleInProject(userId, projectId)}`,
+    itemFilter(userId, "project.browse", projectId),
   );
   const [{ total }] = await tx
     .select({ total: sql<number>`count(*)::int` })
@@ -280,7 +281,7 @@ export async function epicsById(
       and(
         inArray(workItems.id, wanted),
         eq(workItems.projectId, projectId),
-        sql`${workItems.id} in ${visibleInProject(userId, projectId)}`,
+        itemFilter(userId, "project.browse", projectId),
       ),
     );
   const progress = await progressOfEpics(tx, userId, projectId, rows.map((row) => row.id));

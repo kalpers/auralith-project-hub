@@ -10,6 +10,7 @@ import postgres from "postgres";
 import { assertLoopbackAppUrl, loadLocalEnv, loadProcessEnv, postgresTool, switchToLoadDatabase } from "../../src/config/tooling-env";
 import { closeDatabase, getDatabase } from "../../src/db";
 import { sprints, users } from "../../src/db/schema";
+import { migrateDatabase } from "../../src/db/migrate";
 import { restoreBackup } from "../../src/infrastructure/backup/backup";
 import { DiskStorage } from "../../src/infrastructure/files/disk-storage";
 import { removeSbuMember } from "../../src/modules/sbus/sbus";
@@ -136,7 +137,7 @@ type Removal = { person: number; commitAt?: number; endedMs?: number; accessLost
 
 class Run {
   readonly recorder = new Recorder();
-  readonly leaks: { kind: string; person: number }[] = [];
+  readonly leaks: { kind: string; person: number; what?: string }[] = [];
   readonly removals = new Map<number, Removal>();
   readonly browsers = new Map<number, BrowserPerson>();
   readonly streams: LiveStream[] = [];
@@ -168,16 +169,31 @@ class Run {
 
   private readonly rule: (person: number, item: LoadItem) => boolean;
 
-  /** D9: the canary word, a sealed key, or a restricted item's token this person may not view. */
-  leaked(person: number, body: string, at: number): boolean {
-    if (body.includes(SEALED_MARKER)) return true;
-    if (this.sealedKeys?.test(body)) return true;
+  /**
+   * D9: the canary word, a sealed key, or a restricted item's token this person may not view. Gives
+   * what matched with the text around it, kept in the results so a leak can be checked by hand.
+   */
+  leakIn(person: number, body: string, at: number): string | undefined {
+    const around = (index: number, length: number) => body.slice(Math.max(0, index - 40), index + length + 40);
+    const marker = body.indexOf(SEALED_MARKER);
+    if (marker >= 0) return around(marker, SEALED_MARKER.length);
+    const key = this.sealedKeys?.exec(body);
+    if (key) return around(key.index, key[0].length);
     for (const match of body.matchAll(new RegExp(RESTRICTED_TOKEN.source, "g"))) {
       const item = this.data.items[Number(match[1])];
-      if (item && !this.mayView(person, item, at)) return true;
+      if (item && !this.mayView(person, item, at)) return around(match.index, match[0].length);
     }
-    return false;
+    return undefined;
   }
+
+  leaked(person: number, body: string, at: number): boolean {
+    const what = this.leakIn(person, body, at);
+    if (what !== undefined) this.lastLeak.set(person, what);
+    return what !== undefined;
+  }
+
+  /** What each person's last leak held, for the browser steps, which only throw. */
+  private readonly lastLeak = new Map<number, string>();
 
   /**
    * `asked` is the item key in the address, which every item answer echoes in its route data, a
@@ -185,8 +201,9 @@ class Run {
    */
   private check(kind: string, person: number, body: string, at: number, asked?: string): void {
     const text = asked ? body.replace(new RegExp(`\\b${asked}\\b`, "g"), "") : body;
-    if (this.leaked(person, text, at)) {
-      this.leaks.push({ kind, person });
+    const what = this.leakIn(person, text, at);
+    if (what !== undefined) {
+      this.leaks.push({ kind, person, what });
       throw new StepError("leak");
     }
   }
@@ -270,7 +287,8 @@ class Run {
     const index = this.indexById.get(message.itemId);
     // Items made in the run are open; only the builder's can be hidden.
     if (index !== undefined && !this.mayView(person, this.data.items[index], at - 1_000)) {
-      this.leaks.push({ kind: "live", person });
+      // Item events carry IDs only: this is the event reaching someone who may not view the item.
+      this.leaks.push({ kind: "live", person, what: `item.changed ${this.data.items[index].key}, ${Math.round(at - (this.removals.get(person)?.commitAt ?? at))} ms after removal` });
       return;
     }
     const sent = this.pendingMoves.get(message.itemId);
@@ -460,7 +478,7 @@ class Run {
           }
         })
         .catch((error: unknown) => {
-          if (codeOf(error) === "leak") this.leaks.push({ kind: step, person });
+          if (codeOf(error) === "leak") this.leaks.push({ kind: step, person, what: this.lastLeak.get(person) });
         });
       // Back to the board, so its live stream stays open between steps.
       if (step !== "b:board") await user.board(project.key).catch(() => undefined);
@@ -609,7 +627,11 @@ async function main() {
       path.resolve(paths.backup),
     );
   }
-  const owner = postgres(urls.ownerUrl, { max: 2, onnotice: () => {} });
+  // The data may predate later migrations: bring it up to date, as an upgrade would. A run on a
+  // backup from before Phase 23 failed every item screen on its missing code host tables.
+  log("Applying migrations");
+  await migrateDatabase(urls.ownerUrl, urls.runtimeUrl);
+  const owner =postgres(urls.ownerUrl, { max: 2, onnotice: () => {} });
   const databaseName = new URL(urls.runtimeUrl).pathname.slice(1);
   // Slow statements are logged for this database only, without their parameters (D8).
   const slowLog = await owner

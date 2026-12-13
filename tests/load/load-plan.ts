@@ -26,10 +26,11 @@ export const SEALED_MARKER = "quillfeather";
 
 /**
  * Group-restricted items carry `rg<index>z` in their summary, so a response can be checked against
- * who may view that one item (D9).
+ * who may view that one item (D9). It is always a word of its own: without the word boundaries, a
+ * random nonce or file hash holding such letters counted as a leak in a Phase 21 run.
  */
 export const restrictedToken = (index: number) => `rg${index}z`;
-export const RESTRICTED_TOKEN = /rg(\d+)z/g;
+export const RESTRICTED_TOKEN = /\brg(\d+)z\b/g;
 
 /** In many summaries, so search has a word that matches a lot. */
 export const COMMON_WORD = "harbour";

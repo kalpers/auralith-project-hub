@@ -21,14 +21,17 @@ export type ItemAccessOptions = { trashed?: boolean };
 const asUser = (userId: string | SQL): SQL =>
   typeof userId === "string" ? sql`${userId}::uuid` : userId;
 
+/** An item as SQL: its ID, its parent's ID and whether it is a subtask. */
+type ItemColumns = { id: SQL; parentId: SQL; isSubtask: SQL };
+
 /**
- * Whether a restriction excludes a user from an item, given as the SQL alias `i` with its type `t`.
- * A subtask follows its parent's restriction and has none of its own (12.5, D21).
+ * Whether a restriction excludes a user from an item. A subtask follows its parent's restriction
+ * and has none of its own (12.5, D21).
  */
-function excluded(userId: SQL): SQL {
+function excluded(userId: SQL, item: ItemColumns): SQL {
   return sql`exists (
     select 1 from work_item_restrictions r
-    where r.item_id = case when t.level = 'subtask' then i.parent_id else i.id end
+    where r.item_id = case when ${item.isSubtask} then ${item.parentId} else ${item.id} end
       and not exists (
         select 1 from work_item_restriction_members m
         where m.item_id = r.item_id and (
@@ -64,14 +67,26 @@ export function itemAccess(userId: string | SQL, scope?: ItemScope, options: Ite
     join item_types t on t.id = i.item_type_id
     join ${projectAccess(user, projectScope)} a on a.project_id = i.project_id
     where ${where} and ${options.trashed ? sql`i.deleted_at is not null` : sql`i.deleted_at is null`}
-      and not ${excluded(user)}
+      and not ${excluded(user, { id: sql`i.id`, parentId: sql`i.parent_id`, isSubtask: sql`t.level = 'subtask'` })}
   )`;
 }
 
-/** A filter for queries on work items. */
+/**
+ * A filter for queries on work items, with the same answer as `itemAccess`. It is checked row by
+ * row: the projects the user holds the permission on are worked out once, then each row is checked
+ * against them and its restriction. Building the whole viewable set first cost about half a second
+ * per query on 100,000 items (Phase 21 load run).
+ */
 export function itemFilter(userId: string, permission: ProjectPermission, projectId?: string): SQL {
-  const scope = projectId ? { projectId } : undefined;
-  return sql`${workItems.id} in (select a.item_id from ${itemAccess(userId, scope)} a where a.permission = ${permission})`;
+  const user = asUser(userId);
+  const item: ItemColumns = {
+    id: sql`${workItems.id}`,
+    parentId: sql`${workItems.parentId}`,
+    isSubtask: sql`exists (select 1 from item_types t where t.id = ${workItems.itemTypeId} and t.level = 'subtask')`,
+  };
+  return sql`(${workItems.deletedAt} is null
+    and ${workItems.projectId} in (select a.project_id from ${projectAccess(user, projectId)} a where a.permission = ${permission})
+    and not ${excluded(user, item)})`;
 }
 
 /** Whether a user, given as SQL such as a column, holds a permission on an item (an ID or SQL). */

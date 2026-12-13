@@ -5,11 +5,11 @@ import { itemTypes, workflowStatuses, workItemLinks, linkTypes, workItems } from
 import { AppError } from "@/infrastructure/errors/app-error";
 import { withTransaction, type Transaction } from "@/infrastructure/transactions/with-transaction";
 import type { Actor } from "@/modules/permissions/authorize";
-import { holdsOnItem, requireItemPermission } from "@/modules/permissions/item-access";
+import { holdsOnItem, itemFilter, requireItemPermission } from "@/modules/permissions/item-access";
 import { requireProjectPermission, type AuthorizedProject } from "@/modules/permissions/project-access";
 import { announceItemChange } from "@/modules/live-updates/live-events";
 
-import { progressOf, progressOfEpics, visibleInProject } from "./hierarchy";
+import { progressOf, progressOfEpics } from "./hierarchy";
 import { writeHistory, type HistoryEntry } from "./history";
 import { CHILD_PAGE, datesInOrder, formatItemKey, normalizeDueDate, type Progress } from "./item-rules";
 import { blockingLinks } from "./links";
@@ -77,7 +77,7 @@ type Scope = { onlyItemId?: string };
  */
 async function readRows(tx: Transaction, context: AuthorizedProject, view: TimelineView, scope: Scope) {
   const { user, project } = context;
-  const visible = sql`${workItems.id} in ${visibleInProject(user.id, project.id)}`;
+  const visible = itemFilter(user.id, "project.browse", project.id);
   const only = scope.onlyItemId
     ? or(
         eq(workItems.id, scope.onlyItemId),

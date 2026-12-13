@@ -19,6 +19,7 @@ import { writeAuditEvent } from "@/modules/auditing/write-audit-event";
 import { announceProjectChange } from "@/modules/live-updates/live-events";
 import { localDayAndHour } from "@/modules/notifications/notification-rules";
 import { requireUser, type Actor } from "@/modules/permissions/authorize";
+import { itemFilter } from "@/modules/permissions/item-access";
 import {
   holdsOnProject,
   requireProjectPermission,
@@ -312,7 +313,7 @@ async function progressByVersion(tx: Transaction, userId: string, projectId: str
       and(
         inArray(workItemVersions.versionId, [...versionIds]),
         eq(workItemVersions.kind, "fix"),
-        sql`${workItems.id} in ${visibleInProject(userId, projectId)}`,
+        itemFilter(userId, "project.browse", projectId),
       ),
     )
     .groupBy(workItemVersions.versionId, workflowStatuses.category);
@@ -377,7 +378,7 @@ export async function listVersions(database: Database, actor: Actor | null, inpu
 function fixItemsOf(userId: string, projectId: string, versionId: string) {
   return and(
     sql`${workItems.id} in (select v.item_id from work_item_versions v where v.version_id = ${versionId} and v.kind = 'fix')`,
-    sql`${workItems.id} in ${visibleInProject(userId, projectId)}`,
+    itemFilter(userId, "project.browse", projectId),
   );
 }
 

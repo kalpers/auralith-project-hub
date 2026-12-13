@@ -85,6 +85,11 @@ describe("the load data", () => {
 
   it("marks restricted items with a token that names the item", () => {
     expect([...`a ${restrictedToken(42)} b`.matchAll(new RegExp(RESTRICTED_TOKEN.source, "g"))].map((match) => Number(match[1]))).toEqual([42]);
+    expect([...`"${restrictedToken(7)}",`.matchAll(new RegExp(RESTRICTED_TOKEN.source, "g"))].map((match) => Number(match[1]))).toEqual([7]);
+  });
+
+  it("doesn't take letters inside a longer word, such as a nonce, for a token", () => {
+    expect([..."nonce Xrg512z9Q".matchAll(new RegExp(RESTRICTED_TOKEN.source, "g"))]).toEqual([]);
   });
 });
 
