@@ -1,6 +1,6 @@
 # Phase 22 Completion Report
 
-**Status: built, awaiting owner review.** The plan was approved as recommended on 2026-12-10 (C1 to C4, D1 to D18, with DCO and the current name). Under C1, v1.0.0 is not tagged and the repository is not made public until Phase 21 is accepted too: Phase 21 still has no completion report.
+**Status: approved by the owner, 2026-12-12, after GitHub Actions passed on `7e1e93d`.** The plan was approved as recommended on 2026-12-10 (C1 to C4, D1 to D18, with DCO and the current name). Phase 21 was accepted the same day, so the C1 condition is met: step 1 of the checklist below is done (everything is committed and CI passed, including `production-stack`), and the remaining steps are the owner's. Later fix: the `production-stack` job pulls the stack's public images first, with retries (`70863d6`).
 
 ## Summary
 

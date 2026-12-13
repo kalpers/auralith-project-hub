@@ -1,6 +1,6 @@
 # Phase 23 Completion Report
 
-**Status: built, awaiting owner review.** The plan was approved on 2026-12-11 with C2 to C5 and D1 to D32 as recommended. C1 was changed: Phase 23 comes now, before the rest of Phase 21 (load fix, validation, report) and Phase 22's review and release, so v1 includes this integration. The uncommitted Phase 21 JIT fix (`src/db/index.ts`, `tests/integration/database/database-connection.test.ts`) was left as it was and is not part of this phase's changes. Nothing is committed.
+**Status: approved by the owner, 2026-12-12, after GitHub Actions passed on `7e1e93d`.** Committed in `cd45c50`, together with the Phase 21 JIT fix. The plan was approved on 2026-12-11 with C2 to C5 and D1 to D32 as recommended. C1 was changed: Phase 23 came before the rest of Phase 21 and Phase 22's review, so v1 includes this integration. The D32 test stays as built (the panel's share under 50 ms, the whole read under 150 ms): Phase 21's fix sped up list filters, not the single-item check that the item read starts with.
 
 ## Summary
 
