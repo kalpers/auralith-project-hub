@@ -20,6 +20,7 @@ The first release: self-hosted work tracking for one organization of 10 to 100 p
 - **Releases and components**, **reports and dashboards** with gadgets, and a **home page and profiles**.
 - **Moving, cloning, archiving, trash and deleting** items and projects across projects and SBUs.
 - **CSV import and export.**
+- **GitHub integration:** branches, commits and pull requests that name an item's key show in a Development panel on the item, visible only to people who can view it. Read-only, through a GitHub App you create for your own organization, on GitHub.com or GitHub Enterprise Server (`docs/GitHub-Integration.md`).
 - Light and dark modes, keyboard use and accessibility checks on every screen.
 - Live updates over server-sent events, rechecking each reader's access before anything is sent.
 
