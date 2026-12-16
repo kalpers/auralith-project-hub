@@ -1,6 +1,38 @@
 # Auralith Project Hub
 
-Auralith Project Hub is a self-hosted, open source place for teams to plan and track work. Work items live in projects, projects belong to Strategic Business Units (SBUs), and teams move items through workflows on boards, backlogs and sprints. It is the sister product of Auralith Knowledge Hub.
+Auralith Project Hub is a self-hosted, open source place for teams to plan and track work. Work items live in projects, projects belong to Strategic Business Units (SBUs), and teams move items through workflows on boards, backlogs and sprints. It is built for one organization of 10 to 100 people, and is the sister product of [Auralith Knowledge Hub](https://github.com/kalpers/auralith-knowledge-hub).
+
+## Features
+
+- **Work items:** epics, stories, tasks, bugs and subtasks, with custom fields, links, attachments, comments, time tracking and full history.
+- **Boards, backlog and sprints:** Kanban and Scrum boards that update live, a ranked backlog, sprint planning and a timeline.
+- **Workflows:** your own statuses and transitions, with rules the server enforces.
+- **Search and reports:** full-text search, a filter language, saved filters, bulk edit, reports and shared dashboards.
+- **Permissions:** project roles for people, groups and SBUs, plus restricted items that stay hidden everywhere from anyone not allowed to see them.
+- **GitHub:** branches, commits and pull requests that name an item's key appear on that item.
+- **Running it:** two-step sign-in, an audit log, backups with restore, CSV import and export, and files on disk or in S3.
+
+Version 1 has no guest access, single sign-on, automation rules or public API. [CHANGELOG.md](CHANGELOG.md) has the full list of what is included.
+
+## Get started
+
+| To | Read |
+|---|---|
+| Install it on a Linux server with Docker Compose | [Installing with Docker Compose](docs/Install-Docker.md) |
+| Install it on AWS with EC2, RDS and S3 | [Installing on AWS](docs/Install-AWS.md) |
+| Back up or upgrade an installation | [Backups](docs/Backups.md) and [Upgrading](docs/Upgrading.md) |
+| Connect GitHub | [GitHub integration](docs/GitHub-Integration.md) |
+| Run it on your own computer for development | [Local setup](#11-local-setup) |
+| Contribute a change | [Contributing](CONTRIBUTING.md) |
+| Report a security problem, privately | [Security](SECURITY.md) |
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). If you change the app and let people use your version over a network, you must offer them its source code. Licenses of the packages it uses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Architecture contract
+
+The rest of this file is for people working on the code.
 
 **Status: approved by the owner, 2026-12-02.**
 
